@@ -2190,7 +2190,9 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            let config = file("config.toml");
+            let backup = file("config.v06.toml");
+            ok &= store::backup_once(&config, &backup).and_then(|_| st.cfg.save(&config)).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
