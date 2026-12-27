@@ -1063,9 +1063,16 @@ impl App {
             }
             Key::App(n, new) => {
                 // Counted along the bar of the main screen, whatever the others show.
-                let at = At { monitor: self.st.main, ..self.keyboard() };
-                if let Some(id) = self.st.tasks_on(at.monitor).get(n).map(|t| t.id.clone()) {
-                    self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
+                let mut at = At { monitor: self.st.main, ..self.keyboard() };
+                if let Some(r) = self.screen(at.monitor).and_then(|screen| screen.island(Island::Apps)) {
+                    at.from = r;
+                }
+                if let Some(cell) = self.st.bar_cells(at.monitor).get(n) {
+                    match cell {
+                        smooth_core::tasks::Cell::App(task) => self.act(if new { Act::NewWindow(task.id.clone()) } else { Act::App(task.id.clone()) }, at),
+                        smooth_core::tasks::Cell::Folder { id, .. } if !new => self.act(Act::Open(What::Folder(id.clone())), at),
+                        smooth_core::tasks::Cell::Folder { .. } => {}
+                    }
                 }
             }
             Key::VolumeUp => self.volume(2),

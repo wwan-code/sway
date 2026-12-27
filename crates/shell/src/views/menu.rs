@@ -56,6 +56,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
+            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), smooth_core::tasks::FolderPlace::Bar)))));
+            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&smooth_core::tasks::FolderPlace::Bar)) {
+                v.push(i(g::UNPIN, tr("Remove from folder"), Act::RemoveFromFolder(id.clone())));
+            }
+            v.push(if st.cfg.bar.icons_light.contains_key(id) {
+                i(g::RESTART, tr("Original light theme icon"), Act::ResetIconTheme(id.clone(), false))
+            } else {
+                i(g::PICTURE, tr("Change light theme icon…"), Act::ChooseIconTheme(id.clone(), false))
+            });
+            v.push(if st.cfg.bar.icons_dark.contains_key(id) {
+                i(g::RESTART, tr("Original dark theme icon"), Act::ResetIconTheme(id.clone(), true))
+            } else {
+                i(g::PICTURE, tr("Change dark theme icon…"), Act::ChooseIconTheme(id.clone(), true))
+            });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
@@ -73,10 +87,69 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), smooth_core::tasks::FolderPlace::Start)))));
+            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&smooth_core::tasks::FolderPlace::Start)) {
+                v.push(i(g::UNPIN, tr("Remove from folder"), Act::RemoveFromFolder(id.clone())));
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
             }
+            v
+        }
+        Menu::Folder(id) => {
+            if !st.folders.folder.iter().any(|f| f.id == *id) {
+                return vec![];
+            }
+            vec![
+                i(g::EDIT, tr("Rename folder"), Act::RenameFolder(id.clone())),
+                i(g::ADD, tr("Add app…"), Act::Open(What::Menu(Menu::FolderAdd(id.clone())))),
+                if st.cfg.bar.folder_icons.contains_key(id) {
+                    i(g::RESTART, tr("Original folder icon"), Act::ResetFolderIcon(id.clone()))
+                } else {
+                    i(g::PICTURE, tr("Change folder icon…"), Act::ChooseFolderIcon(id.clone()))
+                },
+                if folder_place(st, id, smooth_core::tasks::FolderPlace::Bar) {
+                    i(g::HIDE, tr("Hide from the bar"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Bar, false))
+                } else {
+                    i(g::PIN, tr("Show on the bar"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Bar, true))
+                },
+                if folder_place(st, id, smooth_core::tasks::FolderPlace::Start) {
+                    i(g::HIDE, tr("Hide from Start"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Start, false))
+                } else {
+                    i(g::PIN, tr("Show in Start"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Start, true))
+                },
+                None,
+                i(g::UNPIN, tr("Ungroup folder"), Act::UngroupFolder(id.clone())),
+            ]
+        }
+        Menu::AddToFolder(app, place) => {
+            let mut v = vec![Some(Item { glyph: QUESTION, label: tr("Add to folder").into(), act: Act::None, bad: false }), None];
+            for folder in st.folders.folder.iter().filter(|f| f.places.contains(place) && !f.apps.contains(app)) {
+                v.push(i(g::FOLDER, &folder.name, Act::AddToFolder(app.clone(), *place, Some(folder.id.clone()))));
+            }
+            v.push(None);
+            v.push(i(g::ADD, tr("Create folder"), Act::CreateFolder(app.clone(), *place)));
+            v
+        }
+        Menu::FolderAdd(folder) => {
+            let Some(target) = st.folders.folder.iter().find(|f| f.id == *folder) else { return vec![] };
+            let mut candidates = Vec::new();
+            let start_pins = crate::views::start::pinned(st);
+            for id in st.tasks.iter().map(|t| &t.id).chain(st.pins()).chain(start_pins.iter()) {
+                if !candidates.contains(id) && !target.apps.contains(id) {
+                    candidates.push(id.clone());
+                }
+            }
+            candidates.sort_by_key(|id| st.app_name(id).to_lowercase());
+            candidates.into_iter().map(|app| i(g::ADD, &st.app_name(&app), Act::FolderAdd(folder.clone(), app))).collect()
+        }
+        Menu::IconPacks => {
+            let mut v = vec![i(if st.cfg.bar.icon_pack.is_empty() { g::CHECK } else { NONE }, tr("Original"), Act::Set(std::rc::Rc::new(|c| c.bar.icon_pack.clear())))];
+            v.extend(st.icon_pack_names.iter().map(|name| {
+                let chosen = name.clone();
+                i(if st.cfg.bar.icon_pack == *name { g::CHECK } else { NONE }, name, Act::Set(std::rc::Rc::new(move |c| c.bar.icon_pack = chosen.clone())))
+            }));
             v
         }
         Menu::Uninstall(id) => {
@@ -184,6 +257,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+fn folder_place(st: &State, id: &str, place: smooth_core::tasks::FolderPlace) -> bool {
+    st.folders.folder.iter().find(|f| f.id == id).is_some_and(|f| f.places.contains(&place))
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {

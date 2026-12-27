@@ -26,6 +26,81 @@ pub struct At {
 }
 
 impl App {
+    fn add_to_folder(&mut self, app: String, place: smooth_core::tasks::FolderPlace, id: String) {
+        if !self.st.folders.folder.iter().any(|folder| folder.id == id) {
+            return;
+        }
+        let removed = smooth_core::tasks::add_member(&mut self.st.folders, &id, &app, place);
+        if !removed.is_empty() {
+            self.set(move |c| {
+                for id in removed {
+                    c.bar.folder_icons.remove(&id);
+                }
+            });
+        }
+        match place {
+            smooth_core::tasks::FolderPlace::Bar => {
+                let mut pins = self.st.pins().to_vec();
+                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                self.set(|c| c.bar.pins = Some(pins));
+            }
+            smooth_core::tasks::FolderPlace::Start => {
+                let mut pins = crate::views::start::pinned(&self.st);
+                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                self.set(|c| c.bar.start_pins = Some(pins));
+            }
+        }
+        self.folders_changed();
+    }
+
+    fn create_folder(&mut self, app: String, place: smooth_core::tasks::FolderPlace) {
+        let (_, removed) = smooth_core::tasks::create_folder(&mut self.st.folders, &app, place, tr("New folder").into());
+        if !removed.is_empty() {
+            self.set(move |c| {
+                for id in removed {
+                    c.bar.folder_icons.remove(&id);
+                }
+            });
+        }
+        match place {
+            smooth_core::tasks::FolderPlace::Bar => {
+                let mut pins = self.st.pins().to_vec();
+                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                self.set(|c| c.bar.pins = Some(pins));
+            }
+            smooth_core::tasks::FolderPlace::Start => {
+                let mut pins = crate::views::start::pinned(&self.st);
+                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                self.set(|c| c.bar.start_pins = Some(pins));
+            }
+        }
+        self.folders_changed();
+    }
+
+    fn remove_from_folder(&mut self, app: &str) {
+        let removed = smooth_core::tasks::remove_member(&mut self.st.folders, app);
+        if !removed.is_empty() {
+            self.set(move |c| {
+                for id in removed {
+                    c.bar.folder_icons.remove(&id);
+                }
+            });
+        }
+        self.folders_changed();
+    }
+
+    fn save_folder_name(&mut self, id: &str) {
+        let name = self.st.draft(Field::FolderName).trim().to_string();
+        if !name.is_empty() {
+            if let Some(folder) = self.st.folders.folder.iter_mut().find(|f| f.id == id) {
+                folder.name = name;
+                self.folders_changed();
+            }
+        }
+        self.set_field(None);
+        self.close(false);
+    }
+
     pub fn show_desktop(&mut self) {
         self.close(false);
         if !taskbar::toggle_desktop() {
@@ -49,7 +124,7 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                let from = matches!(w, What::Windows(_) | What::Folder(_) | What::RenameFolder(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
@@ -105,6 +180,75 @@ impl App {
             Act::ResetIcon(id) => self.set(|c| {
                 c.bar.icons.remove(&id);
             }),
+            Act::ChooseIconTheme(id, dark) => {
+                self.close(false);
+                jobs::choose_icon(&self.link, format!("theme-{}:{id}", if dark { "dark" } else { "light" }));
+            }
+            Act::ResetIconTheme(id, dark) => self.set(|c| {
+                if dark {
+                    c.bar.icons_dark.remove(&id);
+                } else {
+                    c.bar.icons_light.remove(&id);
+                }
+            }),
+            Act::ChooseFolderIcon(id) => {
+                self.close(false);
+                jobs::choose_icon(&self.link, format!("folder:{id}"));
+            }
+            Act::ResetFolderIcon(id) => self.set(|c| {
+                c.bar.folder_icons.remove(&id);
+            }),
+            Act::AddToFolder(app, place, Some(folder)) => self.add_to_folder(app, place, folder),
+            Act::AddToFolder(app, place, None) => self.open_menu(What::Menu(Menu::AddToFolder(app, place)), at.monitor, at.x, at.y),
+            Act::CreateFolder(app, place) => self.create_folder(app, place),
+            Act::FolderAdd(folder, app) => {
+                let places = self.st.folders.folder.iter().find(|f| f.id == folder).map_or_else(Vec::new, |f| f.places.clone());
+                for place in places {
+                    self.add_to_folder(app.clone(), place, folder.clone());
+                }
+            }
+            Act::RemoveFromFolder(app) => self.remove_from_folder(&app),
+            Act::SetFolderPlace(id, place, shown) => {
+                if let Some(change) = smooth_core::tasks::set_folder_place(&mut self.st.folders, &id, place, shown) {
+                    if shown {
+                        match place {
+                            smooth_core::tasks::FolderPlace::Bar => {
+                                let mut pins = self.st.pins().to_vec();
+                                smooth_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
+                                self.set(|c| c.bar.pins = Some(pins));
+                            }
+                            smooth_core::tasks::FolderPlace::Start => {
+                                let mut pins = crate::views::start::pinned(&self.st);
+                                smooth_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
+                                self.set(|c| c.bar.start_pins = Some(pins));
+                            }
+                        }
+                    }
+                    if !change.removed.is_empty() {
+                        self.set(move |c| {
+                            for removed in change.removed {
+                                c.bar.folder_icons.remove(&removed);
+                            }
+                        });
+                    }
+                    self.folders_changed();
+                }
+            }
+            Act::RenameFolder(id) => {
+                let name = self.st.folders.folder.iter().find(|f| f.id == id).map_or_else(String::new, |f| f.name.clone());
+                self.st.drafts.insert(Field::FolderName, TextBox::new(&name));
+                self.open(What::RenameFolder(id), Some(at.monitor), Some(at.from));
+            }
+            Act::SaveFolderName(id) => self.save_folder_name(&id),
+            Act::UngroupFolder(id) => {
+                if smooth_core::tasks::ungroup(&mut self.st.folders, &id) {
+                    self.set(|c| {
+                        c.bar.folder_icons.remove(&id);
+                    });
+                    self.folders_changed();
+                }
+                self.close(false);
+            }
             Act::CloseApp(id) => {
                 for h in self.windows_of(&id, at.monitor) {
                     wins::close(h);
@@ -607,6 +751,11 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
+            Field::FolderName => {
+                if let Some(What::RenameFolder(id)) = self.panel().cloned() {
+                    self.save_folder_name(&id);
+                }
+            }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
         }
     }
@@ -616,6 +765,7 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::FolderName => {}
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

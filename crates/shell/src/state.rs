@@ -39,6 +39,10 @@ pub enum What {
     Weather,
     /// The windows of one app.
     Windows(String),
+    /// Các ứng dụng trong một thư mục ghim.
+    Folder(String),
+    /// Đổi tên một thư mục ghim.
+    RenameFolder(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
     Menu(Menu),
@@ -61,6 +65,10 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    Folder(String),
+    AddToFolder(String, smooth_core::tasks::FolderPlace),
+    FolderAdd(String),
+    IconPacks,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -113,6 +121,7 @@ pub enum Field {
     /// A file or address with limits.
     Limits,
     Name,
+    FolderName,
     Font,
     Filter,
     /// The search in what was copied.
@@ -168,6 +177,18 @@ pub enum Act {
     HideApp(String),
     ChooseIcon(String),
     ResetIcon(String),
+    ChooseIconTheme(String, bool),
+    ResetIconTheme(String, bool),
+    ChooseFolderIcon(String),
+    ResetFolderIcon(String),
+    AddToFolder(String, smooth_core::tasks::FolderPlace, Option<String>),
+    FolderAdd(String, String),
+    RemoveFromFolder(String),
+    SetFolderPlace(String, smooth_core::tasks::FolderPlace, bool),
+    CreateFolder(String, smooth_core::tasks::FolderPlace),
+    RenameFolder(String),
+    SaveFolderName(String),
+    UngroupFolder(String),
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
@@ -366,6 +387,9 @@ pub struct State {
     pub active: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
+    pub folders: smooth_core::tasks::Folders,
+    pub icon_pack: Option<smooth_core::icon_pack::Pack>,
+    pub icon_pack_names: Vec<String>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
@@ -464,6 +488,9 @@ impl State {
             attention: Default::default(),
             agents: None,
             tasks: vec![],
+            folders: Default::default(),
+            icon_pack: None,
+            icon_pack_names: vec![],
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
@@ -590,6 +617,25 @@ impl State {
         }
         smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
     }
+    pub fn bar_cells(&self, monitor: isize) -> Vec<smooth_core::tasks::Cell> {
+        smooth_core::tasks::group(&self.tasks_on(monitor), &self.folders, smooth_core::tasks::FolderPlace::Bar)
+    }
+    pub fn dark_icons(&self) -> bool {
+        match self.cfg.look.theme {
+            smooth_core::config::Theme::Dark => true,
+            smooth_core::config::Theme::Light => false,
+            smooth_core::config::Theme::Auto => self.look.dark,
+        }
+    }
+    /// Trả về biểu tượng người dùng chọn, ánh xạ gói hoặc id app gốc theo thứ tự ưu tiên.
+    pub fn icon_key(&self, id: &str) -> String {
+        let variant = if self.dark_icons() { &self.cfg.bar.icons_dark } else { &self.cfg.bar.icons_light };
+        if let Some(path) = variant.get(id).or_else(|| self.cfg.bar.icons.get(id)) {
+            return path.clone();
+        }
+        let exe = self.app(id).map_or_else(|| if id.to_ascii_lowercase().ends_with(".exe") { id } else { "" }, |a| a.target.as_str());
+        self.icon_pack.as_ref().and_then(|pack| smooth_core::icon_pack::resolve(pack, id, exe, self.dark_icons())).map_or_else(|| id.to_string(), str::to_string)
+    }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
         let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
@@ -673,6 +719,26 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn user_icons_override_the_pack_and_follow_the_active_theme() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.apps.push(os::apps::App { id: "Browser".into(), target: r"C:\Apps\browser.exe".into(), ..Default::default() });
+        st.icon_pack = Some(smooth_core::icon_pack::Pack {
+            version: 1,
+            icons: BTreeMap::from([("Browser".into(), "pack.png".into())]),
+            icons_light: BTreeMap::new(),
+            icons_dark: BTreeMap::from([("Browser".into(), "pack-dark.png".into())]),
+        });
+        assert_eq!(st.icon_key("Browser"), "pack-dark.png");
+        st.cfg.bar.icons.insert("Browser".into(), "user.png".into());
+        assert_eq!(st.icon_key("Browser"), "user.png");
+        st.cfg.bar.icons_dark.insert("Browser".into(), "user-dark.png".into());
+        assert_eq!(st.icon_key("Browser"), "user-dark.png");
+        st.cfg.look.theme = smooth_core::config::Theme::Light;
+        assert_eq!(st.icon_key("Browser"), "user.png");
+        st.cfg.bar.icons_light.insert("Browser".into(), "user-light.png".into());
+        assert_eq!(st.icon_key("Browser"), "user-light.png");
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

@@ -1,4 +1,6 @@
 //! Which app buttons the bar shows, and matching windows to apps.
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
@@ -8,6 +10,201 @@ pub struct Task {
     pub id: String,
     pub windows: Vec<isize>,
     pub pinned: bool,
+}
+
+/// Vị trí áp dụng nhóm ghim phẳng của thư mục.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderPlace {
+    Bar,
+    Start,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    pub apps: Vec<String>,
+    pub places: Vec<FolderPlace>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Folders {
+    pub version: u8,
+    pub folder: Vec<Folder>,
+}
+impl Default for Folders {
+    fn default() -> Self {
+        Self { version: 1, folder: vec![] }
+    }
+}
+
+/// Một ô hiển thị trên thanh hoặc Start; app vẫn giữ trong danh sách ghim phẳng.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    App(Task),
+    Folder { id: String, name: String, tasks: Vec<Task> },
+}
+impl Cell {
+    pub fn label(&self) -> &str {
+        match self {
+            Cell::App(task) => &task.id,
+            Cell::Folder { name, .. } => name,
+        }
+    }
+    pub fn tasks(&self) -> &[Task] {
+        match self {
+            Cell::App(task) => std::slice::from_ref(task),
+            Cell::Folder { tasks, .. } => tasks,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FolderChange {
+    pub apps_to_pin: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Gom danh sách app đã sắp xếp; chỉ app được ghim mới được gom.
+pub fn group(tasks: &[Task], folders: &Folders, place: FolderPlace) -> Vec<Cell> {
+    let mut owner = HashMap::<&str, usize>::new();
+    for (i, folder) in folders.folder.iter().enumerate().filter(|(_, f)| f.places.contains(&place)) {
+        for app in &folder.apps {
+            owner.entry(app).or_insert(i);
+        }
+    }
+    let mut emitted = HashSet::new();
+    let mut cells = Vec::new();
+    for task in tasks {
+        let Some(&index) = owner.get(task.id.as_str()).filter(|_| task.pinned) else {
+            cells.push(Cell::App(task.clone()));
+            continue;
+        };
+        if emitted.insert(index) {
+            let folder = &folders.folder[index];
+            let grouped = tasks.iter().filter(|member| member.pinned && owner.get(member.id.as_str()) == Some(&index)).cloned().collect();
+            cells.push(Cell::Folder { id: folder.id.clone(), name: folder.name.clone(), tasks: grouped });
+        }
+    }
+    cells
+}
+
+/// Ajoute une app au dossier choisi et la retire des autres dossiers.
+pub fn add_member(folders: &mut Folders, folder_id: &str, app: &str, place: FolderPlace) -> Vec<String> {
+    if !folders.folder.iter().any(|folder| folder.id == folder_id) {
+        return vec![];
+    }
+    let mut removed = Vec::new();
+    for folder in &mut folders.folder {
+        if folder.id != folder_id && folder.apps.iter().any(|item| item == app) {
+            folder.apps.retain(|item| item != app);
+            if folder.apps.is_empty() {
+                removed.push(folder.id.clone());
+            }
+        }
+    }
+    folders.folder.retain(|folder| !removed.contains(&folder.id));
+    if let Some(folder) = folders.folder.iter_mut().find(|folder| folder.id == folder_id) {
+        if !folder.apps.iter().any(|item| item == app) {
+            folder.apps.push(app.into());
+        }
+        if !folder.places.contains(&place) {
+            folder.places.push(place);
+        }
+    }
+    removed
+}
+
+/// Tạo thư mục, thêm app đầu tiên và trả về id của thư mục vừa rỗng.
+pub fn create_folder(folders: &mut Folders, app: &str, place: FolderPlace, name: String) -> (String, Vec<String>) {
+    let mut n = 1;
+    while folders.folder.iter().any(|folder| folder.id == format!("folder-{n}")) {
+        n += 1;
+    }
+    let id = format!("folder-{n}");
+    folders.folder.push(Folder { id: id.clone(), name, apps: vec![], places: vec![place] });
+    let removed = add_member(folders, &id, app, place);
+    (id, removed)
+}
+
+/// Xóa app khỏi các thư mục, trả về id của thư mục vừa rỗng.
+pub fn remove_member(folders: &mut Folders, app: &str) -> Vec<String> {
+    let mut removed = Vec::new();
+    for folder in &mut folders.folder {
+        if folder.apps.iter().any(|item| item == app) {
+            folder.apps.retain(|item| item != app);
+            if folder.apps.is_empty() {
+                removed.push(folder.id.clone());
+            }
+        }
+    }
+    folders.folder.retain(|folder| !removed.contains(&folder.id));
+    removed
+}
+
+/// Thêm hoặc bỏ một vị trí hiển thị; bỏ vị trí cuối cùng chỉ xóa lớp nhóm.
+pub fn set_folder_place(folders: &mut Folders, folder_id: &str, place: FolderPlace, shown: bool) -> Option<FolderChange> {
+    let folder = folders.folder.iter_mut().find(|folder| folder.id == folder_id)?;
+    let mut change = FolderChange::default();
+    if shown {
+        if !folder.places.contains(&place) {
+            folder.places.push(place);
+        }
+        change.apps_to_pin = folder.apps.clone();
+    } else {
+        folder.places.retain(|item| *item != place);
+        if folder.places.is_empty() {
+            change.removed.push(folder.id.clone());
+        }
+    }
+    folders.folder.retain(|folder| !change.removed.contains(&folder.id));
+    Some(change)
+}
+
+/// Ghim mỗi app một lần và giữ nguyên thứ tự đã có.
+pub fn pin_missing(pins: &mut Vec<String>, apps: &[String]) {
+    for app in apps {
+        if !pins.contains(app) {
+            pins.push(app.clone());
+        }
+    }
+}
+
+/// Bỏ nhóm mà không đổi danh sách ghim phẳng.
+pub fn ungroup(folders: &mut Folders, folder_id: &str) -> bool {
+    let before = folders.folder.len();
+    folders.folder.retain(|folder| folder.id != folder_id);
+    folders.folder.len() != before
+}
+
+impl Folders {
+    /// Đọc tệp thư mục có phiên bản và giữ dữ liệu lỗi cạnh tệp để khôi phục.
+    pub fn load(path: &std::path::Path) -> Self {
+        let Ok(bytes) = std::fs::read(path) else { return Self::default() };
+        let parsed = std::str::from_utf8(&bytes).ok().and_then(|text| toml::from_str::<Self>(text).ok()).filter(|f| f.version == 1);
+        if let Some(folders) = parsed {
+            return folders;
+        }
+        let mut broken = path.with_file_name("folders.broken.toml");
+        let mut n = 1;
+        while broken.exists() {
+            broken = path.with_file_name(format!("folders.broken-{n}.toml"));
+            n += 1;
+        }
+        if std::fs::rename(path, &broken).is_err() {
+            let _ = crate::store::write_atomic(&broken, &bytes);
+        }
+        Self::default()
+    }
+
+    /// Ghi thư mục mà không đổi danh sách ghim app phẳng.
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        crate::store::write_atomic(path, text.as_bytes())
+    }
 }
 
 /// `order` is the user's arrangement and survives between calls; new apps go to its end.
@@ -167,6 +364,93 @@ mod tests {
     use super::*;
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+    #[test]
+    fn folders_are_a_layer_over_pins_and_keep_task_order() {
+        let task = |id: &str, pinned| Task { id: id.into(), windows: vec![], pinned };
+        let tasks = [task("a", true), task("open", false), task("b", true), task("c", true)];
+        let folders = Folders { version: 1, folder: vec![Folder { id: "dev".into(), name: "Dev".into(), apps: s(&["b", "a"]), places: vec![FolderPlace::Bar] }] };
+        let cells = group(&tasks, &folders, FolderPlace::Bar);
+        assert_eq!(cells.iter().map(Cell::label).collect::<Vec<_>>(), ["Dev", "open", "c"]);
+        assert_eq!(cells[0].tasks().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(group(&tasks, &folders, FolderPlace::Start).iter().map(Cell::label).collect::<Vec<_>>(), ["a", "open", "b", "c"]);
+    }
+
+    #[test]
+    fn no_folders_keeps_the_default_cell_order() {
+        let tasks = [Task { id: "a".into(), pinned: true, ..Task::default() }, Task { id: "b".into(), pinned: false, ..Task::default() }];
+        let cells = group(&tasks, &Folders::default(), FolderPlace::Bar);
+        assert!(matches!(&cells[..], [Cell::App(a), Cell::App(b)] if a.id == "a" && b.id == "b"));
+    }
+
+    #[test]
+    fn folder_edits_move_members_without_changing_flat_pins() {
+        let mut folders = Folders {
+            version: 1,
+            folder: vec![
+                Folder { id: "old".into(), name: "Old".into(), apps: s(&["a"]), places: vec![FolderPlace::Bar] },
+                Folder { id: "target".into(), name: "Target".into(), apps: s(&["b"]), places: vec![FolderPlace::Start] },
+            ],
+        };
+        let removed = add_member(&mut folders, "target", "a", FolderPlace::Bar);
+        assert_eq!(removed, ["old"]);
+        assert_eq!(folders.folder[0].apps, s(&["b", "a"]));
+        assert!(folders.folder[0].places.contains(&FolderPlace::Bar));
+        let mut pins = s(&["b"]);
+        pin_missing(&mut pins, &folders.folder[0].apps);
+        assert_eq!(pins, s(&["b", "a"]));
+    }
+
+    #[test]
+    fn creating_a_folder_returns_the_old_empty_folder_id() {
+        let mut folders = Folders { version: 1, folder: vec![Folder { id: "folder-1".into(), name: "Old".into(), apps: s(&["a"]), places: vec![FolderPlace::Bar] }] };
+        let (id, removed) = create_folder(&mut folders, "a", FolderPlace::Start, "New".into());
+        assert_eq!(id, "folder-2");
+        assert_eq!(removed, s(&["folder-1"]));
+        assert_eq!(folders.folder[0].apps, s(&["a"]));
+    }
+
+    #[test]
+    fn folder_places_add_all_members_and_hiding_the_last_place_ungroups_them() {
+        let mut folders = Folders { version: 1, folder: vec![Folder { id: "f".into(), name: "Tools".into(), apps: s(&["a", "b"]), places: vec![FolderPlace::Bar] }] };
+        let shown = set_folder_place(&mut folders, "f", FolderPlace::Start, true).unwrap();
+        assert_eq!(shown.apps_to_pin, s(&["a", "b"]));
+        assert!(shown.removed.is_empty());
+        assert_eq!(set_folder_place(&mut folders, "f", FolderPlace::Bar, false).unwrap().removed, Vec::<String>::new());
+        let hidden = set_folder_place(&mut folders, "f", FolderPlace::Start, false).unwrap();
+        assert_eq!(hidden.removed, ["f"]);
+        assert!(folders.folder.is_empty());
+    }
+
+    #[test]
+    fn first_folder_owns_duplicate_members_and_empty_folders_are_hidden() {
+        let tasks = [Task { id: "a".into(), pinned: true, ..Task::default() }];
+        let folders = Folders {
+            version: 1,
+            folder: vec![
+                Folder { id: "first".into(), name: "First".into(), apps: s(&["a"]), places: vec![FolderPlace::Bar] },
+                Folder { id: "empty".into(), name: "Empty".into(), apps: s(&["gone"]), places: vec![FolderPlace::Bar] },
+                Folder { id: "second".into(), name: "Second".into(), apps: s(&["a"]), places: vec![FolderPlace::Bar] },
+            ],
+        };
+        let cells = group(&tasks, &folders, FolderPlace::Bar);
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].label(), "First");
+    }
+
+    #[test]
+    fn folders_round_trip_and_bad_versions_are_preserved() {
+        let dir = std::env::temp_dir().join(format!("smooth-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("folders.toml");
+        let folders = Folders { version: 1, folder: vec![Folder { id: "code".into(), name: "Code".into(), apps: s(&["Editor"]), places: vec![FolderPlace::Bar, FolderPlace::Start] }] };
+        folders.save(&path).unwrap();
+        assert_eq!(Folders::load(&path), folders);
+        std::fs::write(&path, "version = 2\ninvalid = [").unwrap();
+        assert_eq!(Folders::load(&path), Folders::default());
+        assert_eq!(std::fs::read_to_string(dir.join("folders.broken.toml")).unwrap(), "version = 2\ninvalid = [");
+        let _ = std::fs::remove_dir_all(dir);
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()

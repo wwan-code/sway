@@ -67,6 +67,8 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    CopiedIcons(Vec<(String, String, String)>),
+    IconPackLoaded(String, Option<smooth_core::icon_pack::Pack>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -532,8 +534,28 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {
-        if let Some(p) = crate::pick::file() {
+        if let Some(p) = crate::pick::file().and_then(|path| crate::icons::copy_selected(&id, &path)) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+/// Chuyển các biểu tượng của phiên bản cũ vào thư mục dữ liệu riêng của Smooth.
+pub fn migrate_icons(link: &Link, icons: Vec<(String, String)>) {
+    if icons.is_empty() {
+        return;
+    }
+    let link = link.clone();
+    thread("icon backup", move || {
+        let copied = icons.into_iter().filter_map(|(key, previous)| Some((key.clone(), previous.clone(), crate::icons::copy_selected(&key, &previous)?))).collect();
+        link.send(Msg::CopiedIcons(copied));
+    });
+}
+
+pub fn icon_pack(link: &Link, name: String) {
+    if name.is_empty() {
+        return;
+    }
+    let link = link.clone();
+    thread("icon pack", move || link.send(Msg::IconPackLoaded(name.clone(), crate::icons::load_pack(&name))));
 }

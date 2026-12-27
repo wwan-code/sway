@@ -103,6 +103,7 @@ const LOOK: u64 = 6 * 60 * 60_000;
 #[derive(Default)]
 pub struct Unsaved {
     pub config: bool,
+    pub folders: bool,
     pub todos: bool,
     pub own: bool,
     pub stash: bool,
@@ -256,6 +257,8 @@ impl App {
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&base.look.font);
         let mut st = State::with_overlay(base, overlay, look);
+        st.folders = smooth_core::tasks::Folders::load(&file("folders.toml"));
+        st.icon_pack_names = crate::icons::pack_names();
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -334,6 +337,18 @@ impl App {
             quit: false,
         };
         a.tidy();
+        let icons =
+            a.st.cfg
+                .bar
+                .icons
+                .iter()
+                .map(|(id, path)| (id.clone(), path.clone()))
+                .chain(a.st.cfg.bar.icons_light.iter().map(|(id, path)| (format!("theme-light:{id}"), path.clone())))
+                .chain(a.st.cfg.bar.icons_dark.iter().map(|(id, path)| (format!("theme-dark:{id}"), path.clone())))
+                .chain(a.st.cfg.bar.folder_icons.iter().map(|(id, path)| (format!("folder:{id}"), path.clone())))
+                .collect();
+        jobs::migrate_icons(&a.link, icons);
+        jobs::icon_pack(&a.link, a.st.cfg.bar.icon_pack.clone());
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
@@ -763,7 +778,12 @@ impl App {
                 }
                 let look = util::system_look();
                 if look != self.st.look {
+                    let icon_theme_changed = self.st.cfg.look.theme == Theme::Auto && look.dark != self.st.look.dark;
                     self.st.look = look;
+                    if icon_theme_changed {
+                        self.st.icons.borrow_mut().clear();
+                        self.st.wanted.borrow_mut().clear();
+                    }
                     self.look();
                     self.restyle();
                     self.wallpaper();
@@ -1164,9 +1184,46 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
-            Msg::ChosenIcon(id, path) => self.set(move |c| {
-                c.bar.icons.insert(id.clone(), path.clone());
+            Msg::ChosenIcon(id, path) => {
+                if let Some(id) = id.strip_prefix("folder:") {
+                    self.set(|c| {
+                        c.bar.folder_icons.insert(id.into(), path);
+                    });
+                } else if let Some(id) = id.strip_prefix("theme-light:") {
+                    self.set(|c| {
+                        c.bar.icons_light.insert(id.into(), path);
+                    });
+                } else if let Some(id) = id.strip_prefix("theme-dark:") {
+                    self.set(|c| {
+                        c.bar.icons_dark.insert(id.into(), path);
+                    });
+                } else {
+                    self.set(|c| {
+                        c.bar.icons.insert(id, path);
+                    });
+                }
+            }
+            Msg::CopiedIcons(icons) => self.set(move |c| {
+                for (key, previous, path) in icons {
+                    if let Some(id) = key.strip_prefix("folder:") {
+                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.folder_icons, id, &previous, path);
+                    } else if let Some(id) = key.strip_prefix("theme-light:") {
+                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons_light, id, &previous, path);
+                    } else if let Some(id) = key.strip_prefix("theme-dark:") {
+                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons_dark, id, &previous, path);
+                    } else {
+                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons, &key, &previous, path);
+                    }
+                }
             }),
+            Msg::IconPackLoaded(name, pack) => {
+                if st.cfg.bar.icon_pack == name {
+                    st.icon_pack = pack;
+                    st.icons.borrow_mut().clear();
+                    st.wanted.borrow_mut().clear();
+                    self.after(Tick::Restyle, 0);
+                }
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1743,6 +1800,11 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
+            What::RenameFolder(id) => {
+                let name = self.st.folders.folder.iter().find(|folder| folder.id == *id).map_or_else(String::new, |folder| folder.name.clone());
+                self.st.drafts.insert(Field::FolderName, TextBox::new(&name));
+                self.set_field(Some(Field::FolderName));
+            }
             _ => {}
         }
     }
@@ -2181,13 +2243,35 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
+        if was.bar.icon_pack != now.bar.icon_pack {
+            self.st.icon_pack = None;
+            self.st.icons.borrow_mut().clear();
+            self.st.wanted.borrow_mut().clear();
+            jobs::icon_pack(&self.link, now.bar.icon_pack.clone());
+        }
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons
+            || was.bar.icons_light != now.bar.icons_light
+            || was.bar.icons_dark != now.bar.icons_dark
+            || was.bar.folder_icons != now.bar.folder_icons
+            || was.bar.icon_pack != now.bar.icon_pack
+            || was.look.theme != now.look.theme
+            || was.bar.magnify != now.bar.magnify
+            || was.bar.icon_size != now.bar.icon_size
+        {
+            self.st.icons.borrow_mut().clear();
+            self.st.wanted.borrow_mut().clear();
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+    }
+
+    pub fn folders_changed(&mut self) {
+        self.unsaved.folders = true;
+        self.after(Tick::Save, 400);
+        self.dirty |= topic::APPS | topic::ICONS | topic::VIEW;
     }
 
     pub fn save(&mut self) {
@@ -2198,6 +2282,9 @@ impl App {
             let config = file("config.toml");
             let backup = file("config.v06.toml");
             ok &= store::backup_once(&config, &backup).and_then(|_| st.base.save(&config)).is_ok();
+        }
+        if u.folders {
+            ok &= self.st.folders.save(&file("folders.toml")).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();

@@ -212,6 +212,10 @@ pub struct Bar {
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
+    pub icons_light: BTreeMap<String, String>,
+    pub icons_dark: BTreeMap<String, String>,
+    pub folder_icons: BTreeMap<String, String>,
+    pub icon_pack: String,
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
@@ -228,6 +232,16 @@ impl Bar {
                 self.order.insert(at, Island::Tray);
             }
         }
+    }
+}
+
+/// Cập nhật đường dẫn icon chỉ khi cấu hình chưa đổi kể từ lúc bắt đầu sao chép.
+pub fn replace_icon_if_unchanged(icons: &mut BTreeMap<String, String>, id: &str, previous: &str, next: String) -> bool {
+    if icons.get(id).is_some_and(|current| current == previous) {
+        icons.insert(id.into(), next);
+        true
+    } else {
+        false
     }
 }
 
@@ -367,6 +381,10 @@ impl Default for Bar {
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
+            icons_light: BTreeMap::new(),
+            icons_dark: BTreeMap::new(),
+            folder_icons: BTreeMap::new(),
+            icon_pack: String::new(),
             start_pins: None,
             tray_pins: vec![],
         }
@@ -556,6 +574,10 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
+        c.bar.icons_light.insert("app".into(), "light.png".into());
+        c.bar.icons_dark.insert("app".into(), "dark.png".into());
+        c.bar.folder_icons.insert("work".into(), "folder.png".into());
+        c.bar.icon_pack = "minimal".into();
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
@@ -563,6 +585,17 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn icon_copy_only_replaces_the_path_that_started_migration() {
+        let mut icons = BTreeMap::from([("app".into(), "old.png".into()), ("changed".into(), "newer.png".into())]);
+        assert!(replace_icon_if_unchanged(&mut icons, "app", "old.png", "stored.png".into()));
+        assert!(!replace_icon_if_unchanged(&mut icons, "changed", "old.png", "stale.png".into()));
+        assert!(!replace_icon_if_unchanged(&mut icons, "removed", "old.png", "stale.png".into()));
+        assert_eq!(icons["app"], "stored.png");
+        assert_eq!(icons["changed"], "newer.png");
+        assert!(!icons.contains_key("removed"));
     }
 
     #[test]

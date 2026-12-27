@@ -453,7 +453,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         if s.exe.is_empty() {
             ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
         } else {
-            ui.picture(&IconRef::App(s.exe.clone()), i);
+            ui.picture(&IconRef::App(st.icon_key(&s.exe)), i);
         }
         ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
         r.cut_left(12.0);

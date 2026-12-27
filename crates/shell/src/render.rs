@@ -206,12 +206,39 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
+        "menu-folder" => {
+            st.folders.folder = vec![smooth_core::tasks::Folder {
+                id: "development".into(),
+                name: "Development".into(),
+                apps: st.apps.iter().take(4).map(|app| app.id.clone()).collect(),
+                places: vec![smooth_core::tasks::FolderPlace::Bar, smooth_core::tasks::FolderPlace::Start],
+            }];
+            What::Menu(Menu::Folder("development".into()))
+        }
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        "folder" => {
+            st.folders.folder = vec![smooth_core::tasks::Folder {
+                id: "development".into(),
+                name: "Development".into(),
+                apps: st.apps.iter().take(6).map(|app| app.id.clone()).collect(),
+                places: vec![smooth_core::tasks::FolderPlace::Bar, smooth_core::tasks::FolderPlace::Start],
+            }];
+            What::Folder("development".into())
+        }
+        "rename-folder" => {
+            st.folders.folder = vec![smooth_core::tasks::Folder {
+                id: "development".into(),
+                name: "Development".into(),
+                apps: st.apps.iter().take(4).map(|app| app.id.clone()).collect(),
+                places: vec![smooth_core::tasks::FolderPlace::Bar],
+            }];
+            What::RenameFolder("development".into())
+        }
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),

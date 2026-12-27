@@ -291,6 +291,9 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.section(tr("Apps"));
+            let pack = if cfg.bar.icon_pack.is_empty() { tr("Original") } else { cfg.bar.icon_pack.as_str() };
+            let widest = st.icon_pack_names.iter().map(|s| s.as_str()).chain([tr("Original")]).map(|s| l.ui.p.measure(s, 13.0, 600)).fold(0.0, f32::max);
+            l.select(tr("Icon pack"), "", pack, widest, Menu::IconPacks);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;

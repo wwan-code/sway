@@ -27,7 +27,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     } else {
         None
     };
-    let n = st.tasks_on(ctx.monitor).len();
+    let n = st.bar_cells(ctx.monitor).len();
     let mut hidden = Vec::new();
     let mut arranged = arrange(&items, Island::Pill, ctx.w, GAP, MARGIN, cfg.align, cfg.balance);
     for _ in 0..=order.len() {

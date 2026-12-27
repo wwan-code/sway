@@ -486,7 +486,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::ScreenTime => {
             for (id, _) in st.screen.top(day, 3) {
-                f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
+                f.add(20.0, |ui, r| ui.picture(&IconRef::App(st.icon_key(&id)), r.center(20.0, 20.0)));
                 f.gap(3.0);
             }
             f.gap(5.0);
@@ -532,48 +532,87 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
-    let tasks = st.tasks_on(ctx.monitor);
-    let n = tasks.len().min(ctx.apps);
-    for t in &tasks[..n] {
-        f.add(slot, |ui, r| {
-            let name = st.app_name(&t.id);
-            let on = t.windows.contains(&st.active);
-            let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
-            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-            s.tip = Some(name.clone());
-            s.drag = Some(t.id.clone());
-            s.pic = s.drag.clone();
-            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
-                None => Drawn::Letter(name),
-            };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
+    let cells = st.bar_cells(ctx.monitor);
+    let n = cells.len().min(ctx.apps);
+    for cell in &cells[..n] {
+        f.add(slot, |ui, r| match cell {
+            smooth_core::tasks::Cell::App(t) => {
+                let name = st.app_name(&t.id);
+                let on = t.windows.contains(&st.active);
+                let alert = st.alert(t);
+                let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
+                let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+                s.tip = Some(name.clone());
+                s.drag = Some(t.id.clone());
+                s.pic = s.drag.clone();
+                let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+                let key = st.icon_key(&t.id);
+                let draw = match ui.st.icon(&key) {
+                    Some(b) => Drawn::Icon(b, 1.0),
+                    None => Drawn::Letter(name),
                 };
-                let col = if alert {
-                    c.warn
-                } else if on {
-                    c.accent
+                ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+                if !t.windows.is_empty() {
+                    let w = if on {
+                        16.0
+                    } else if t.windows.len() > 1 {
+                        9.0
+                    } else {
+                        4.0
+                    };
+                    let col = if alert {
+                        c.warn
+                    } else if on {
+                        c.accent
+                    } else {
+                        c.faint
+                    };
+                    ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                }
+            }
+            smooth_core::tasks::Cell::Folder { id, name, tasks } => {
+                let label = format!("{}, {}", name, tr("Folder"));
+                let spot = ui.spot(r.center(38.0, 34.0), &label, 11.0, Act::Open(What::Folder(id.clone())));
+                spot.alt = Act::Open(What::Menu(Menu::Folder(id.clone())));
+                spot.tip = Some(name.clone());
+                let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+                if let Some(path) = st.cfg.bar.folder_icons.get(id) {
+                    let draw = ui.st.icon(path).map_or_else(|| Drawn::Letter(name.clone()), |b| Drawn::Icon(b, 1.0));
+                    ui.out.sprites.push(Sprite { key: format!("folder:{id}"), r: icon, draw, magnify: true });
                 } else {
-                    c.faint
-                };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                    let w = icon.w * 0.46;
+                    for (n, task) in tasks.iter().take(4).enumerate() {
+                        let key = st.icon_key(&task.id);
+                        let draw = ui.st.icon(&key).map_or_else(|| Drawn::Letter(st.app_name(&task.id)), |b| Drawn::Icon(b, 1.0));
+                        ui.out.sprites.push(Sprite {
+                            key: format!("folder:{id}:{}", task.id),
+                            r: rect(icon.x + (n % 2) as f32 * (w + 1.0), icon.y + (n / 2) as f32 * (w + 1.0), w, w),
+                            draw,
+                            magnify: true,
+                        });
+                    }
+                }
+                let running = tasks.iter().any(|t| !t.windows.is_empty());
+                if running {
+                    let alert = tasks.iter().any(|t| st.alert(t));
+                    let active = tasks.iter().any(|t| t.windows.contains(&st.active));
+                    let width = if active { 16.0 } else { 9.0 };
+                    let color = if alert {
+                        c.warn
+                    } else if active {
+                        c.accent
+                    } else {
+                        c.faint
+                    };
+                    ui.out.sprites.push(Sprite { key: format!("dot:folder:{id}"), r: rect(r.cx() - width / 2.0, r.bottom() - 6.0, width, 3.4), draw: Drawn::Dot(color), magnify: false });
+                }
             }
         });
     }
-    if n < tasks.len() {
+    if n < cells.len() {
         f.add(slot, |ui, r| {
-            let alert = tasks[n..].iter().any(|t| st.alert(t));
+            let alert = cells[n..].iter().flat_map(smooth_core::tasks::Cell::tasks).any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
@@ -633,7 +672,7 @@ fn pill(f: &mut Flow, st: &State) {
             let waits = a.phase.waits();
             f.gap(11.0);
             f.add(26.0, |ui, r| match st.t3() {
-                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
+                Some(a) => ui.picture(&IconRef::App(st.icon_key(&a.id)), r.center(26.0, 26.0)),
                 None => ui.p.icon(g::CODE, r, 16.0, c.dim),
             });
             f.gap(10.0);
@@ -660,7 +699,7 @@ fn pill(f: &mut Flow, st: &State) {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
                     Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                    None => ui.picture(&IconRef::App(st.icon_key(&t.app)), r),
                 }
             });
             f.gap(10.0);

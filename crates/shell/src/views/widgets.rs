@@ -35,7 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
-                let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
+                let n = st.bar_cells(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
             }
             _ => (300.0, 200.0),
@@ -142,18 +142,40 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
-            let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
-            for (n, t) in rest.iter().enumerate() {
+            let cells = st.bar_cells(ui.ctx.monitor);
+            let rest = &cells[ui.ctx.apps.min(cells.len())..];
+            for (n, cell) in rest.iter().enumerate() {
                 let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+                match cell {
+                    smooth_core::tasks::Cell::App(t) => {
+                        let name = st.app_name(&t.id);
+                        let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
+                        s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+                        ui.picture(&IconRef::App(st.icon_key(&t.id)), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+                        ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+                        if !t.windows.is_empty() {
+                            let col = if st.alert(t) { c.warn } else { c.accent };
+                            ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+                        }
+                    }
+                    smooth_core::tasks::Cell::Folder { id, name, tasks } => {
+                        let s = ui.spot(r, &format!("{name}, {}", tr("Folder")), 14.0, Act::Open(What::Folder(id.clone())));
+                        s.alt = Act::Open(What::Menu(Menu::Folder(id.clone())));
+                        if let Some(path) = st.cfg.bar.folder_icons.get(id) {
+                            ui.picture(&IconRef::App(path.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+                        } else {
+                            for (i, task) in tasks.iter().take(4).enumerate() {
+                                let x = r.cx() - 17.0 + (i % 2) as f32 * 18.0;
+                                let y = r.y + 11.0 + (i / 2) as f32 * 18.0;
+                                ui.picture(&IconRef::App(st.icon_key(&task.id)), rect(x, y, 16.0, 16.0));
+                            }
+                        }
+                        ui.center(name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+                        if tasks.iter().any(|t| !t.windows.is_empty()) {
+                            let col = if tasks.iter().any(|t| st.alert(t)) { c.warn } else { c.accent };
+                            ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+                        }
+                    }
                 }
             }
         }
@@ -186,7 +208,7 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     a.cut_top(6.0);
     for p in st.top.iter().take(TOP) {
         let mut r = a.cut_top(38.0);
-        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        ui.picture(&IconRef::App(st.icon_key(&p.exe)), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
         ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
@@ -307,7 +329,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
     let icon = h.cut_left(22.0);
     match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
+        Some(a) => ui.picture(&IconRef::App(st.icon_key(&a.id)), icon),
         None => letter(ui.p, &c, &p.maker, icon),
     }
     h.cut_left(9.0);
@@ -444,7 +466,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     }
     for (id, s) in top {
         let mut r = a.cut_top(38.0);
-        ui.picture(&IconRef::App(id.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        ui.picture(&IconRef::App(st.icon_key(&id)), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
         ui.right(&span(s), r.cut_right(74.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&id), r, 13.0, 400, c.text);
@@ -511,7 +533,7 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
                 return;
             }
         }
-        ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
+        ui.picture(&IconRef::App(ui.st.icon_key(id)), shot.center(40.0, 40.0));
     }
 }
 

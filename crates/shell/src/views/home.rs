@@ -153,7 +153,7 @@ fn media(ui: &mut Ui, r: Rect) {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
             ui.p.fill(cover, 13.0, c.track);
-            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
+            ui.picture(&IconRef::App(st.icon_key(&t.app)), cover.center(44.0, 44.0));
         }
     }
     if let Some(act) = &open {
