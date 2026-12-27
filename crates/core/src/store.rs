@@ -57,6 +57,26 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Sao lưu cấu hình cũ đúng một lần trước khi cấu hình mới được ghi.
+pub fn backup_once(source: &Path, backup: &Path) -> std::io::Result<()> {
+    let bytes = match std::fs::read(source) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(backup) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(backup);
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// A timer that outlives a restart of the program.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -126,6 +146,45 @@ pub fn forget(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("smooth-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn backup_skips_missing_config() {
+        let dir = temp_dir("backup-missing");
+        backup_once(&dir.join("config.toml"), &dir.join("config.v06.toml")).unwrap();
+        assert!(!dir.join("config.v06.toml").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backup_does_not_replace_existing_copy() {
+        let dir = temp_dir("backup-existing");
+        let source = dir.join("config.toml");
+        let backup = dir.join("config.v06.toml");
+        std::fs::write(&source, "new").unwrap();
+        std::fs::write(&backup, "old copy").unwrap();
+        backup_once(&source, &backup).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), b"old copy");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backup_failure_leaves_config_untouched() {
+        let dir = temp_dir("backup-failure");
+        let source = dir.join("config.toml");
+        let blocker = dir.join("not-a-directory");
+        std::fs::write(&source, "settings").unwrap();
+        std::fs::write(&blocker, "x").unwrap();
+        assert!(backup_once(&source, &blocker.join("config.v06.toml")).is_err());
+        assert_eq!(std::fs::read(&source).unwrap(), b"settings");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_timer_goes_on() {
         let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };
