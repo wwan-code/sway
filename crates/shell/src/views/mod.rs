@@ -61,6 +61,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Windows(id) => st.app_name(id),
         What::Folder(id) => st.folders.folder.iter().find(|f| f.id == *id).map_or(tr("Folder").into(), |f| f.name.clone()),
         What::RenameFolder(_) => tr("Rename folder").into(),
+        What::Menu(Menu::Preset(id)) => st.presets.iter().find(|entry| entry.id == *id).map_or(tr("Presets").into(), menu::preset_label),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),

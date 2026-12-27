@@ -215,6 +215,15 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
+            l.section(tr("Presets"));
+            l.button(tr("Presets"), "", tr("Choose"), Act::Open(What::Menu(Menu::Presets)));
+            l.field(tr("Preset name"), "", Field::PresetName, tr("Preset name"));
+            let save = if st.preset_rename.is_some() { tr("Rename preset") } else { tr("Save current as preset") };
+            l.button(save, "", tr("Save"), Act::SavePreset);
+            l.button(tr("Import preset"), "", tr("Import preset"), Act::ImportPreset);
+            if st.preset_undo.is_some() {
+                l.button(tr("Undo preset"), "", tr("Undo preset"), Act::UndoPreset);
+            }
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(

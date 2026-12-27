@@ -19,3 +19,17 @@
 @add_minutes = m, min, mins, minute, minutes
 @add_seconds = s, sec, secs, second, seconds
 @add_timer = timer
+Presets = Presets
+Save current as preset = Save current as preset
+Preset name = Preset name
+Undo preset = Undo preset
+Import preset = Import preset
+Export preset = Export preset
+Apply preset = Apply preset
+Rename preset = Rename preset
+Preset file = Preset file
+Default = Default
+Focus = Focus
+Compact laptop = Compact laptop
+Wide monitor = Wide monitor
+Presentation = Presentation

@@ -101,6 +101,70 @@ impl App {
         self.close(false);
     }
 
+    fn save_preset(&mut self) {
+        let name = self.st.draft(Field::PresetName).trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let result = if let Some(id) = self.st.preset_rename.as_deref() {
+            let Some(entry) = self.st.presets.iter().find(|entry| entry.id == id && !entry.builtin) else { return };
+            let mut preset = entry.preset.clone();
+            preset.name = name;
+            crate::presets::rename(id, &preset)
+        } else {
+            crate::presets::save_new(&smooth_core::preset::Preset::from_config(name, &self.st.cfg))
+        };
+        match result {
+            Ok(_) => {
+                self.st.presets = crate::presets::list();
+                self.st.preset_rename = None;
+                self.st.drafts.remove(&Field::PresetName);
+                self.set_field(None);
+                self.dirty |= topic::VIEW;
+            }
+            Err(_) => self.say(tr("That did not work"), if self.st.preset_rename.is_some() { tr("Rename preset") } else { tr("Save current as preset") }),
+        }
+    }
+
+    fn apply_preset(&mut self, id: &str) {
+        let Some(entry) = self.st.presets.iter().find(|entry| entry.id == id).cloned() else { return };
+        let previous = self.st.base.clone();
+        let applied = entry.preset.apply(&self.st.cfg);
+        if applied == self.st.cfg {
+            self.st.preset_undo = None;
+            return;
+        }
+        self.set(move |config| *config = applied);
+        self.st.preset_undo = Some(previous);
+    }
+
+    fn rename_preset(&mut self, id: &str, at: At) {
+        let Some(entry) = self.st.presets.iter().find(|entry| entry.id == id && !entry.builtin) else { return };
+        let name = entry.preset.name.clone();
+        self.st.preset_rename = Some(id.into());
+        self.open(What::Settings(Page::Look), Some(at.monitor), Some(at.from));
+        self.st.drafts.insert(Field::PresetName, TextBox::new(&name));
+        self.set_field(Some(Field::PresetName));
+    }
+
+    fn delete_preset(&mut self, id: &str) {
+        if self.st.presets.iter().any(|entry| entry.id == id && !entry.builtin) && crate::presets::delete(id).is_ok() {
+            self.st.presets = crate::presets::list();
+            if self.st.preset_rename.as_deref() == Some(id) {
+                self.st.preset_rename = None;
+                self.st.drafts.remove(&Field::PresetName);
+                self.set_field(None);
+            }
+            self.dirty |= topic::VIEW;
+        }
+    }
+
+    fn undo_preset(&mut self) {
+        if let Some(previous) = self.st.preset_undo.take() {
+            self.set(move |config| *config = previous);
+        }
+    }
+
     pub fn show_desktop(&mut self) {
         self.close(false);
         if !taskbar::toggle_desktop() {
@@ -248,6 +312,21 @@ impl App {
                     self.folders_changed();
                 }
                 self.close(false);
+            }
+            Act::SavePreset => self.save_preset(),
+            Act::ApplyPreset(id) => self.apply_preset(&id),
+            Act::UndoPreset => self.undo_preset(),
+            Act::RenamePreset(id) => self.rename_preset(&id, at),
+            Act::DeletePreset(id) => self.delete_preset(&id),
+            Act::ExportPreset(id) => {
+                if let Some(preset) = self.st.presets.iter().find(|entry| entry.id == id).map(|entry| entry.preset.clone()) {
+                    self.close(false);
+                    jobs::export_preset(&self.link, preset);
+                }
+            }
+            Act::ImportPreset => {
+                self.close(false);
+                jobs::import_preset(&self.link);
             }
             Act::CloseApp(id) => {
                 for h in self.windows_of(&id, at.monitor) {
@@ -756,6 +835,7 @@ impl App {
                     self.save_folder_name(&id);
                 }
             }
+            Field::PresetName => self.save_preset(),
             Field::Name | Field::Font | Field::Github => self.set_field(None),
         }
     }
@@ -766,6 +846,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::FolderName => {}
+            Field::PresetName => {}
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

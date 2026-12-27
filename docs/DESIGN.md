@@ -270,6 +270,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `folders.toml` | version 1 grouping over the flat bar and Start pin lists; invalid data is preserved beside it |
+| `presets/*.toml` | version 1 sparse appearance and bar-layout snapshots saved or imported by the user |
 | `icons` | copies of pictures selected for apps and folders |
 | `icon-packs/<name>/pack.toml` | version 1 app-id or executable-name mappings; mapped paths must stay inside the pack |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
@@ -281,6 +282,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Icon pack manifests use `version = 1` and optional `[icons]`, `[icons_light]`, and `[icons_dark]` tables. Their keys are app ids or executable basenames, and their values are relative picture paths.
+
+Five built-in profiles ship in code. User preset files use `version = 1` and a `name`; optional `[general]`, `[look]`, and `[bar]` fields cover only the preset whitelist. Missing fields inherit the base settings. Pins, folders, accounts, shortcuts, and privacy settings are never stored in a preset.
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
 

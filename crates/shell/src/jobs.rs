@@ -69,6 +69,8 @@ pub enum Msg {
     ChosenIcon(String, String),
     CopiedIcons(Vec<(String, String, String)>),
     IconPackLoaded(String, Option<smooth_core::icon_pack::Pack>),
+    PresetImported(Option<smooth_core::preset::Preset>),
+    PresetExported(bool),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -558,4 +560,21 @@ pub fn icon_pack(link: &Link, name: String) {
     }
     let link = link.clone();
     thread("icon pack", move || link.send(Msg::IconPackLoaded(name.clone(), crate::icons::load_pack(&name))));
+}
+
+pub fn import_preset(link: &Link) {
+    let link = link.clone();
+    thread("nhập preset", move || {
+        let Some(path) = crate::pick::preset_file() else { return };
+        let preset = std::fs::read_to_string(path).ok().and_then(|text| smooth_core::preset::Preset::parse(&text));
+        link.send(Msg::PresetImported(preset));
+    });
+}
+
+pub fn export_preset(link: &Link, preset: smooth_core::preset::Preset) {
+    let link = link.clone();
+    thread("xuất preset", move || {
+        let Some(path) = crate::pick::save_preset() else { return };
+        link.send(Msg::PresetExported(preset.save(std::path::Path::new(&path)).is_ok()));
+    });
 }

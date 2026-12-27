@@ -259,6 +259,7 @@ impl App {
         let mut st = State::with_overlay(base, overlay, look);
         st.folders = smooth_core::tasks::Folders::load(&file("folders.toml"));
         st.icon_pack_names = crate::icons::pack_names();
+        st.presets = crate::presets::list();
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -1224,6 +1225,18 @@ impl App {
                     self.after(Tick::Restyle, 0);
                 }
             }
+            Msg::PresetImported(preset) => match preset {
+                Some(preset) => match crate::presets::save_new(&preset) {
+                    Ok(_) => {
+                        st.presets = crate::presets::list();
+                        self.dirty |= topic::VIEW;
+                    }
+                    Err(_) => self.say(tr("That did not work"), tr("Import preset")),
+                },
+                None => self.say(tr("That did not work"), tr("Import preset")),
+            },
+            Msg::PresetExported(false) => self.say(tr("That did not work"), tr("Export preset")),
+            Msg::PresetExported(true) => {}
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1676,6 +1689,10 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if self.st.preset_rename.is_some() && !matches!(&what, What::Settings(_)) {
+            self.st.preset_rename = None;
+            self.st.drafts.remove(&Field::PresetName);
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1810,6 +1827,10 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        if self.st.preset_rename.is_some() {
+            self.st.preset_rename = None;
+            self.st.drafts.remove(&Field::PresetName);
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
@@ -2179,6 +2200,7 @@ impl App {
         if was == now && stored_before == self.st.base {
             return;
         }
+        self.st.preset_undo = None;
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language {

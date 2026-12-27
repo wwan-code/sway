@@ -11,6 +11,7 @@ mod jobs;
 mod layout;
 mod overlay;
 mod pick;
+mod presets;
 mod render;
 mod search;
 mod state;

@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn catalogs_are_whole() {
         assert_eq!(LOCALES[SOURCE].code, "en");
-        assert!(LOCALES[SOURCE].texts().one.is_empty());
+        assert!(LOCALES[SOURCE].texts().one.iter().all(|(key, text)| key == text));
         let codes: HashSet<_> = LOCALES.iter().map(|l| l.code).collect();
         assert_eq!(codes.len(), LOCALES.len(), "a code is used twice");
         let mut tags = HashSet::new();

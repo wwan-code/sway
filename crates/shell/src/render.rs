@@ -215,6 +215,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }];
             What::Menu(Menu::Folder("development".into()))
         }
+        "menu-presets" => What::Menu(Menu::Presets),
+        "menu-preset" => {
+            let preset = smooth_core::preset::Preset::from_config("My layout", &st.cfg);
+            st.presets.push(crate::presets::Entry { id: "example".into(), preset, builtin: false });
+            What::Menu(Menu::Preset("example".into()))
+        }
+        "settings-look-undo" => {
+            st.preset_undo = Some(st.cfg.clone());
+            What::Settings(Page::Look)
+        }
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -702,5 +712,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
+    st.presets = smooth_core::preset::Preset::builtins()
+        .into_iter()
+        .map(|preset| crate::presets::Entry { id: format!("builtin:{}", smooth_core::preset::Preset::file_stem(&preset.name)), preset, builtin: true })
+        .collect();
     st
 }

@@ -22,6 +22,20 @@ const QUESTION: char = ' ';
 /// Leaves the place of the icon empty.
 const NONE: char = '\0';
 
+pub fn preset_label(entry: &crate::presets::Entry) -> String {
+    if !entry.builtin {
+        return entry.preset.name.clone();
+    }
+    match entry.preset.name.as_str() {
+        "Default" => tr("Default").into(),
+        "Focus" => tr("Focus").into(),
+        "Compact laptop" => tr("Compact laptop").into(),
+        "Wide monitor" => tr("Wide monitor").into(),
+        "Presentation" => tr("Presentation").into(),
+        _ => entry.preset.name.clone(),
+    }
+}
+
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
     let name = match st.app(id).map(|a| &a.remove) {
@@ -150,6 +164,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 let chosen = name.clone();
                 i(if st.cfg.bar.icon_pack == *name { g::CHECK } else { NONE }, name, Act::Set(std::rc::Rc::new(move |c| c.bar.icon_pack = chosen.clone())))
             }));
+            v
+        }
+        Menu::Presets => st.presets.iter().map(|entry| i(g::BRUSH, &preset_label(entry), Act::Open(What::Menu(Menu::Preset(entry.id.clone()))))).collect(),
+        Menu::Preset(id) => {
+            let Some(entry) = st.presets.iter().find(|entry| entry.id == *id) else { return vec![] };
+            let mut v = vec![i(g::CHECK, tr("Apply preset"), Act::ApplyPreset(id.clone())), i(g::DOWNLOAD, tr("Export preset"), Act::ExportPreset(id.clone()))];
+            if !entry.builtin {
+                v.extend([None, i(g::EDIT, tr("Rename preset"), Act::RenamePreset(id.clone())), bad(g::DELETE, tr("Delete"), Act::DeletePreset(id.clone()))]);
+            }
             v
         }
         Menu::Uninstall(id) => {
