@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, ConfigOverlay, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -346,6 +346,8 @@ pub enum Pill {
 }
 
 pub struct State {
+    pub base: Config,
+    pub overlay: ConfigOverlay,
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
@@ -438,10 +440,16 @@ pub struct State {
 
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
+        Self::with_overlay(cfg, ConfigOverlay::new(), look)
+    }
+    pub fn with_overlay(base: Config, overlay: ConfigOverlay, look: os::util::SystemLook) -> State {
+        let cfg = Config::resolve(&base, &overlay);
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            base,
+            overlay,
             cfg,
             look,
             accent,

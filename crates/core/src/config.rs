@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+pub type ConfigOverlay = toml::Table;
+
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
@@ -405,6 +407,51 @@ impl Ai {
     }
 }
 impl Config {
+    /// Tạo cấu hình hiệu lực bằng cách ghi đè các khóa TOML theo từng section.
+    pub fn resolve(base: &Config, overlay: &toml::Table) -> Config {
+        let mut value = toml::Value::try_from(base).unwrap_or(toml::Value::Table(toml::Table::new()));
+        if let toml::Value::Table(sections) = &mut value {
+            for (section, fields) in overlay {
+                let Some(fields) = fields.as_table() else { continue };
+                let target = sections.entry(section.clone()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                let Some(target) = target.as_table_mut() else { continue };
+                for (key, value) in fields {
+                    target.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        value.try_into().unwrap_or_default()
+    }
+
+    /// Chép vào base đúng các khóa người dùng vừa đổi trên cấu hình hiệu lực.
+    pub fn write_changes(base: &mut Config, before: &Config, after: &Config) {
+        let Ok(mut base_value) = toml::Value::try_from(&*base) else { return };
+        let (Ok(old_value), Ok(new_value)) = (toml::Value::try_from(before), toml::Value::try_from(after)) else { return };
+        let (Some(base_sections), Some(old_sections), Some(new_sections)) = (base_value.as_table_mut(), old_value.as_table(), new_value.as_table()) else { return };
+        for (section, new_fields) in new_sections {
+            let Some(new_fields) = new_fields.as_table() else { continue };
+            let old_fields = old_sections.get(section).and_then(toml::Value::as_table);
+            let base_fields = base_sections.entry(section.clone()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            let Some(base_fields) = base_fields.as_table_mut() else { continue };
+            for (key, value) in new_fields {
+                if old_fields.and_then(|fields| fields.get(key)) != Some(value) {
+                    base_fields.insert(key.clone(), value.clone());
+                }
+            }
+            if let Some(old_fields) = old_fields {
+                for key in old_fields.keys() {
+                    if !new_fields.contains_key(key) {
+                        base_fields.remove(key);
+                    }
+                }
+            }
+        }
+        if let Ok(updated) = base_value.try_into() {
+            *base = updated;
+            base.repair();
+        }
+    }
+
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -501,6 +548,47 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn resolve_and_write_changes_keep_overlay_out_of_base() {
+        let mut base = Config::default();
+        base.look.tint = 0.5;
+        base.bar.magnify = true;
+        let overlay: toml::Table = toml::from_str("[look]\ntint = 0.9\n").unwrap();
+        let effective = Config::resolve(&base, &overlay);
+        assert_eq!(effective.look.tint, 0.9);
+
+        let mut edited = effective.clone();
+        edited.bar.magnify = false;
+        Config::write_changes(&mut base, &effective, &edited);
+        assert!(!base.bar.magnify);
+        assert_eq!(base.look.tint, 0.5, "overlay value must not leak into base");
+        assert_eq!(Config::resolve(&base, &overlay).look.tint, 0.9);
+    }
+
+    #[test]
+    fn write_changes_removes_a_key_when_option_becomes_none() {
+        let mut base = Config::default();
+        base.bar.pins = Some(vec!["app".into()]);
+        let before = base.clone();
+        let mut after = before.clone();
+        after.bar.pins = None;
+        Config::write_changes(&mut base, &before, &after);
+        assert_eq!(base.bar.pins, None);
+    }
+
+    #[test]
+    fn saved_config_has_no_new_keys_and_round_trips() {
+        let mut base = Config::default();
+        base.bar.magnify = false;
+        let text = toml::to_string_pretty(&base).unwrap();
+        let table: toml::Table = toml::from_str(&text).unwrap();
+        let bar = table["bar"].as_table().unwrap();
+        for key in ["align", "balance", "density", "collapsed"] {
+            assert!(!bar.contains_key(key), "unexpected 0.6.1 key {key}");
+        }
+        assert_eq!(Config::parse(&text), base);
     }
 
     #[test]

@@ -247,14 +247,15 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
-        let cfg = Config::load(&file("config.toml"));
+        let base = Config::load(&file("config.toml"));
+        let overlay = smooth_core::config::ConfigOverlay::new();
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
-        gfx.shared.set_family(&cfg.look.font);
-        let mut st = State::new(cfg, look);
+        gfx.shared.set_family(&base.look.font);
+        let mut st = State::with_overlay(base, overlay, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -2105,11 +2106,15 @@ impl App {
 
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
+        let stored_before = self.st.base.clone();
         let was = self.st.cfg.clone();
-        f(&mut self.st.cfg);
-        self.st.cfg.repair();
+        let mut edited = was.clone();
+        f(&mut edited);
+        edited.repair();
+        Config::write_changes(&mut self.st.base, &was, &edited);
+        self.st.cfg = Config::resolve(&self.st.base, &self.st.overlay);
         let now = self.st.cfg.clone();
-        if was == now {
+        if was == now && stored_before == self.st.base {
             return;
         }
         self.unsaved.config = true;
@@ -2192,7 +2197,7 @@ impl App {
         if u.config {
             let config = file("config.toml");
             let backup = file("config.v06.toml");
-            ok &= store::backup_once(&config, &backup).and_then(|_| st.cfg.save(&config)).is_ok();
+            ok &= store::backup_once(&config, &backup).and_then(|_| st.base.save(&config)).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
