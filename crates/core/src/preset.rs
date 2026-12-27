@@ -217,6 +217,50 @@ impl Preset {
         toml::to_string_pretty(self)
     }
 
+    /// Chuyển các trường thưa thành overlay của cấu hình hiệu lực.
+    pub fn overlay(&self) -> crate::config::ConfigOverlay {
+        let Ok(toml::Value::Table(mut table)) = toml::Value::try_from(self) else { return toml::Table::new() };
+        table.remove("version");
+        table.remove("name");
+        table
+    }
+
+    /// Rule theo fullscreen chỉ được điều khiển diện mạo và bố cục an toàn.
+    pub fn overlay_for_fullscreen_rule(&self) -> crate::config::ConfigOverlay {
+        let mut overlay = self.overlay();
+        overlay.remove("general");
+        if let Some(look) = overlay.get_mut("look").and_then(toml::Value::as_table_mut) {
+            look.retain(|key, _| key == "theme" || key == "tint" || key == "accent" || key == "glass");
+        }
+        if let Some(bar) = overlay.get_mut("bar").and_then(toml::Value::as_table_mut) {
+            bar.retain(|key, _| key == "align" || key == "balance" || key == "density" || key == "order");
+        }
+        overlay.retain(|_, fields| fields.as_table().is_some_and(|table| !table.is_empty()));
+        overlay
+    }
+
+    /// Cập nhật các trường overlay sau khi người dùng đổi chúng bằng tay.
+    pub fn update_overlay_fields(&mut self, config: &Config, overlay: &crate::config::ConfigOverlay) {
+        let (Ok(toml::Value::Table(mut preset)), Ok(toml::Value::Table(config))) = (toml::Value::try_from(&*self), toml::Value::try_from(config)) else { return };
+        for (section, fields) in overlay {
+            let Some(fields) = fields.as_table() else { continue };
+            let Some(source) = config.get(section).and_then(toml::Value::as_table) else { continue };
+            let target = preset.entry(section.clone()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            let Some(target) = target.as_table_mut() else { continue };
+            for key in fields.keys() {
+                if let Some(value) = source.get(key) {
+                    target.insert(key.clone(), value.clone());
+                } else {
+                    target.remove(key);
+                }
+            }
+        }
+        if let Ok(mut updated) = toml::Value::Table(preset).try_into::<Preset>() {
+            updated.repair();
+            *self = updated;
+        }
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = self.to_toml().map_err(std::io::Error::other)?;
         crate::store::write_atomic(path, text.as_bytes())
@@ -416,5 +460,33 @@ mod tests {
         assert_eq!(Preset::load_all(&dir).len(), 1);
         assert_eq!(std::fs::read_to_string(broken).unwrap(), "version = 2\nname = 'newer'\n");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fullscreen_rule_overlay_keeps_only_safe_fields() {
+        let preset = Preset::from_config("Test", &Config::default());
+        let text = toml::to_string(&preset.overlay_for_fullscreen_rule()).unwrap();
+        assert!(text.contains("theme"));
+        assert!(text.contains("tint"));
+        assert!(text.contains("glass"));
+        assert!(text.contains("align"));
+        assert!(text.contains("balance"));
+        assert!(text.contains("density"));
+        assert!(text.contains("order"));
+        for disallowed in ["general", "icon_size", "magnify", "hide", "reserve_space", "collapsed", "edge", "style", "speed"] {
+            assert!(!text.contains(disallowed), "unexpected field: {disallowed}");
+        }
+    }
+
+    #[test]
+    fn editing_an_overlay_field_keeps_other_sparse_fields_missing() {
+        let mut preset = Preset::parse("version = 1\nname = 'Partial'\n[look]\ntheme = 'light'\n").unwrap();
+        let overlay = preset.overlay();
+        let mut config = Config::default();
+        config.look.theme = Theme::Dark;
+        preset.update_overlay_fields(&config, &overlay);
+        assert_eq!(preset.look.theme, Some(Theme::Dark));
+        assert_eq!(preset.look.tint, None);
+        assert_eq!(preset.bar.density, None);
     }
 }

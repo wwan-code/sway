@@ -225,6 +225,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.preset_undo = Some(st.cfg.clone());
             What::Settings(Page::Look)
         }
+        "settings-general-rule" => {
+            st.rules = smooth_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
+            st.rule_active = Some(RuleStatus { name: "On battery".into(), preset: "preset-focus".into(), builtin: true });
+            What::Settings(Page::General)
+        }
+        "settings-general-rules-paused" => {
+            st.rules = smooth_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
+            st.rules_paused = true;
+            What::Settings(Page::General)
+        }
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),

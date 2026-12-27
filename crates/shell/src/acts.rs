@@ -128,7 +128,10 @@ impl App {
 
     fn apply_preset(&mut self, id: &str) {
         let Some(entry) = self.st.presets.iter().find(|entry| entry.id == id).cloned() else { return };
-        let previous = self.st.base.clone();
+        let previous = self.st.cfg.clone();
+        if !self.st.rules_paused {
+            self.toggle_rules();
+        }
         let applied = entry.preset.apply(&self.st.cfg);
         if applied == self.st.cfg {
             self.st.preset_undo = None;
@@ -150,6 +153,7 @@ impl App {
     fn delete_preset(&mut self, id: &str) {
         if self.st.presets.iter().any(|entry| entry.id == id && !entry.builtin) && crate::presets::delete(id).is_ok() {
             self.st.presets = crate::presets::list();
+            self.request_rules();
             if self.st.preset_rename.as_deref() == Some(id) {
                 self.st.preset_rename = None;
                 self.st.drafts.remove(&Field::PresetName);
@@ -316,6 +320,7 @@ impl App {
             Act::SavePreset => self.save_preset(),
             Act::ApplyPreset(id) => self.apply_preset(&id),
             Act::UndoPreset => self.undo_preset(),
+            Act::ToggleRules => self.toggle_rules(),
             Act::RenamePreset(id) => self.rename_preset(&id, at),
             Act::DeletePreset(id) => self.delete_preset(&id),
             Act::ExportPreset(id) => {
@@ -375,6 +380,7 @@ impl App {
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
+                let focus = self.st.timer.as_ref().is_some_and(|timer| timer.focus);
                 if let Some(t) = &mut self.st.timer {
                     match t.paused.take() {
                         Some(left) => t.ends = Instant::now() + left,
@@ -383,11 +389,18 @@ impl App {
                 }
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
+                if focus {
+                    self.request_rules();
+                }
             }
             Act::TimerStop => {
+                let focus = self.st.timer.as_ref().is_some_and(|timer| timer.focus);
                 self.st.timer = None;
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
+                if focus {
+                    self.request_rules();
+                }
             }
 
             Act::Tab(t) => {
@@ -704,6 +717,9 @@ impl App {
         self.dirty |= topic::TIMER;
         if self.panel() == Some(&What::Start) {
             self.close(true);
+        }
+        if focus {
+            self.request_rules();
         }
     }
     fn dismiss(&mut self, id: u32) {

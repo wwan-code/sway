@@ -200,6 +200,21 @@ fn rows(l: &mut List, p: Page) {
     let cfg = &st.cfg;
     match p {
         Page::General => {
+            l.section(tr("Context rules"));
+            if st.rules.rules.is_empty() {
+                l.note(tr("No contextual rules"));
+            } else {
+                let status = if st.rules_paused {
+                    tr("Rules are paused").to_string()
+                } else if let Some(active) = &st.rule_active {
+                    tr("Controlled by rule: {}").replace("{}", &active.name)
+                } else {
+                    tr("No rule applies").to_string()
+                };
+                l.note(&status);
+                let toggle = if st.rules_paused { tr("Resume rules") } else { tr("Pause rules") };
+                l.button(toggle, "", toggle, Act::ToggleRules);
+            }
             l.section(tr("Basics"));
             let all = smooth_core::i18n::locales();
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());

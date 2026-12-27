@@ -454,23 +454,44 @@ impl Config {
 
     /// Chép vào base đúng các khóa người dùng vừa đổi trên cấu hình hiệu lực.
     pub fn write_changes(base: &mut Config, before: &Config, after: &Config) {
+        Self::write_changes_with_overlay(base, &mut ConfigOverlay::new(), before, after);
+    }
+
+    /// Chép trường đang do rule điều khiển vào overlay, các trường khác vào base.
+    pub fn write_changes_with_overlay(base: &mut Config, overlay: &mut ConfigOverlay, before: &Config, after: &Config) {
         let Ok(mut base_value) = toml::Value::try_from(&*base) else { return };
         let (Ok(old_value), Ok(new_value)) = (toml::Value::try_from(before), toml::Value::try_from(after)) else { return };
         let (Some(base_sections), Some(old_sections), Some(new_sections)) = (base_value.as_table_mut(), old_value.as_table(), new_value.as_table()) else { return };
+        let mut changed_overlay = overlay.clone();
         for (section, new_fields) in new_sections {
             let Some(new_fields) = new_fields.as_table() else { continue };
             let old_fields = old_sections.get(section).and_then(toml::Value::as_table);
-            let base_fields = base_sections.entry(section.clone()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
-            let Some(base_fields) = base_fields.as_table_mut() else { continue };
             for (key, value) in new_fields {
                 if old_fields.and_then(|fields| fields.get(key)) != Some(value) {
-                    base_fields.insert(key.clone(), value.clone());
+                    let controlled = changed_overlay.get(section).and_then(toml::Value::as_table).is_some_and(|fields| fields.contains_key(key));
+                    if controlled {
+                        if let Some(fields) = changed_overlay.get_mut(section).and_then(toml::Value::as_table_mut) {
+                            fields.insert(key.clone(), value.clone());
+                        }
+                    } else {
+                        let base_fields = base_sections.entry(section.clone()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                        if let Some(base_fields) = base_fields.as_table_mut() {
+                            base_fields.insert(key.clone(), value.clone());
+                        }
+                    }
                 }
             }
             if let Some(old_fields) = old_fields {
                 for key in old_fields.keys() {
                     if !new_fields.contains_key(key) {
-                        base_fields.remove(key);
+                        let controlled = changed_overlay.get(section).and_then(toml::Value::as_table).is_some_and(|fields| fields.contains_key(key));
+                        if controlled {
+                            if let Some(fields) = changed_overlay.get_mut(section).and_then(toml::Value::as_table_mut) {
+                                fields.remove(key);
+                            }
+                        } else if let Some(base_fields) = base_sections.get_mut(section).and_then(toml::Value::as_table_mut) {
+                            base_fields.remove(key);
+                        }
                     }
                 }
             }
@@ -478,6 +499,8 @@ impl Config {
         if let Ok(updated) = base_value.try_into() {
             *base = updated;
             base.repair();
+            changed_overlay.retain(|_, fields| fields.as_table().is_some_and(|table| !table.is_empty()));
+            *overlay = changed_overlay;
         }
     }
 
@@ -613,6 +636,24 @@ mod tests {
         assert!(!base.bar.magnify);
         assert_eq!(base.look.tint, 0.5, "overlay value must not leak into base");
         assert_eq!(Config::resolve(&base, &overlay).look.tint, 0.9);
+    }
+
+    #[test]
+    fn edits_under_a_rule_go_to_its_overlay_and_other_edits_go_to_base() {
+        let mut base = Config::default();
+        base.look.tint = 0.5;
+        let mut overlay: ConfigOverlay = toml::from_str("[look]\ntint = 0.9\n").unwrap();
+        let before = Config::resolve(&base, &overlay);
+        let mut after = before.clone();
+        after.look.tint = 0.7;
+        after.bar.density = BarDensity::Compact;
+        Config::write_changes_with_overlay(&mut base, &mut overlay, &before, &after);
+        assert_eq!(base.look.tint, 0.5);
+        assert!((overlay["look"]["tint"].as_float().unwrap() - 0.7).abs() < 0.0001);
+        assert_eq!(base.bar.density, BarDensity::Compact);
+        let resolved = Config::resolve(&base, &overlay);
+        assert_eq!(resolved.look.tint, 0.7);
+        assert_eq!(resolved.bar.density, BarDensity::Compact);
     }
 
     #[test]

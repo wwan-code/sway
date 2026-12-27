@@ -20,6 +20,18 @@ pub struct Battery {
     pub saver: bool,
     pub minutes: Option<u32>,
 }
+
+/// Nguồn điện xoay chiều, kể cả máy không có pin.
+pub fn ac() -> Option<bool> {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut s).ok()? };
+    match s.ACLineStatus {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 pub fn battery() -> Option<Battery> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()? };

@@ -78,6 +78,10 @@ pub enum Tick {
     Save,
     Restyle,
     Display,
+    /// Xét lại quy tắc sau khi tín hiệu ổn định.
+    Rules,
+    /// Xét lại ở mốc giờ kế tiếp của quy tắc.
+    RulesTime,
     Trim,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
@@ -260,6 +264,7 @@ impl App {
         st.folders = smooth_core::tasks::Folders::load(&file("folders.toml"));
         st.icon_pack_names = crate::icons::pack_names();
         st.presets = crate::presets::list();
+        st.rules = smooth_core::rules::Rules::load(&file("rules.toml"));
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -372,6 +377,7 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        a.request_rules();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -613,6 +619,7 @@ impl App {
             Tick::Windows => {
                 self.windows();
                 self.look_around();
+                self.request_rules();
             }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
@@ -716,6 +723,14 @@ impl App {
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
+            Tick::Rules => {
+                if self.rules_busy() {
+                    self.st.rule_pending = true;
+                } else {
+                    self.evaluate_rules();
+                }
+            }
+            Tick::RulesTime => self.request_rules(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -732,6 +747,7 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
         }
+        self.resume_pending_rules();
     }
 
     // What the system says.
@@ -790,8 +806,12 @@ impl App {
                     self.wallpaper();
                 }
                 self.after(Tick::Display, 400);
+                self.request_rules();
             }
-            Ev::Display => self.after(Tick::Display, 400),
+            Ev::Display => {
+                self.after(Tick::Display, 400);
+                self.request_rules();
+            }
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
@@ -801,6 +821,7 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 self.power();
                 self.refresh_power();
+                self.request_rules();
             }
             Ev::Visible(on) => {
                 self.screen_time();
@@ -811,6 +832,7 @@ impl App {
                 if self.power() {
                     self.refresh_power();
                 }
+                self.request_rules();
             }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
@@ -839,6 +861,7 @@ impl App {
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
         }
+        self.resume_pending_rules();
     }
 
     fn shell(&mut self, code: u32, h: isize) {
@@ -1006,11 +1029,15 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                self.request_rules();
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
             }
-            Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
+            Msg::Windows(wins::Change::Moved) => {
+                self.after(Tick::Look, 60);
+                self.request_rules();
+            }
             Msg::Windows(wins::Change::Bubble(h)) => {
                 self.bubble.0 = h;
                 if self.bubble.1.window(Instant::now()) {
@@ -1239,6 +1266,7 @@ impl App {
             Msg::PresetExported(true) => {}
             Msg::Picked(p) => self.picked(p),
         }
+        self.resume_pending_rules();
     }
 
     // The desktop around.
@@ -1550,6 +1578,15 @@ impl App {
             for s in &self.screens {
                 s.vanish(game);
             }
+            if game {
+                self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+                self.request_rules();
+                for screen in &self.screens {
+                    screen.vanish(true);
+                }
+            } else {
+                self.request_rules();
+            }
             self.dirty |= topic::CLOCK;
         }
         if let Some(m) = self.revealed {
@@ -1569,6 +1606,98 @@ impl App {
         }
         self.aside();
     }
+
+    fn rules_busy(&self) -> bool {
+        self.shown.panel.is_some() || self.shown.menu.is_some() || self.shown.cargo.is_some() || self.taking.is_some() || !matches!(self.grab, crate::input::Grab::None)
+    }
+
+    pub(crate) fn request_rules(&mut self) {
+        if self.st.rules_paused || self.game {
+            self.st.rule_pending = false;
+            self.cancel(Tick::Rules);
+            self.cancel(Tick::RulesTime);
+            return;
+        }
+        self.st.rule_pending = true;
+        if !self.rules_busy() {
+            self.later(Tick::Rules, 500);
+        }
+    }
+
+    fn resume_pending_rules(&mut self) {
+        if self.st.rule_pending && !self.st.rules_paused && !self.game && !self.rules_busy() && !self.waiting(Tick::Rules) {
+            self.later(Tick::Rules, 500);
+        }
+    }
+
+    fn rule_context(&self) -> smooth_core::rules::Context {
+        let monitors = util::monitors();
+        let primary = monitors.iter().find(|monitor| monitor.primary).or_else(|| monitors.first());
+        smooth_core::rules::Context {
+            power: power::ac().map(|ac| if ac { smooth_core::rules::Power::Ac } else { smooth_core::rules::Power::Battery }),
+            fullscreen: wins::fullscreen(wins::foreground()).is_some(),
+            screens: monitors.len() as u32,
+            width: primary.map_or(0, |monitor| monitor.w.max(0) as u32),
+            portrait: primary.is_some_and(|monitor| monitor.h > monitor.w),
+            focus: self.st.timer.as_ref().is_some_and(|timer| timer.focus && timer.paused.is_none()),
+            local_seconds: util::local_now(),
+        }
+    }
+
+    fn evaluate_rules(&mut self) {
+        self.st.rule_pending = false;
+        if self.st.rules_paused || self.game {
+            self.cancel(Tick::RulesTime);
+            self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+            return;
+        }
+        let context = self.rule_context();
+        let selected = self.st.rules.matches(&context).into_iter().find_map(|matched| {
+            let preset = crate::presets::find_reference(&self.st.presets, &matched.preset)?;
+            let overlay = if matched.app_rule { preset.preset.overlay_for_fullscreen_rule() } else { preset.preset.overlay() };
+            let status = RuleStatus { name: matched.name, preset: matched.preset, builtin: preset.builtin };
+            Some((overlay, Some(status)))
+        });
+        let (overlay, active) = selected.unwrap_or_else(|| (smooth_core::config::ConfigOverlay::new(), None));
+        self.set_rule_overlay(overlay, active);
+        if let Some(seconds) = self.st.rules.seconds_until_time_boundary(context.local_seconds) {
+            self.later(Tick::RulesTime, seconds.saturating_mul(1000));
+        } else {
+            self.cancel(Tick::RulesTime);
+        }
+    }
+
+    fn set_rule_overlay(&mut self, overlay: smooth_core::config::ConfigOverlay, active: Option<RuleStatus>) {
+        let was = self.st.cfg.clone();
+        let old_active = self.st.rule_active.clone();
+        if old_active != active {
+            self.st.preset_undo = None;
+        }
+        self.st.overlay = overlay;
+        self.st.rule_active = active;
+        self.st.cfg = Config::resolve(&self.st.base, &self.st.overlay);
+        let now = self.st.cfg.clone();
+        if was != now {
+            self.st.preset_undo = None;
+            self.config_changed(was, now);
+        } else if old_active != self.st.rule_active {
+            self.dirty |= topic::VIEW;
+        }
+    }
+
+    pub(crate) fn toggle_rules(&mut self) {
+        self.st.rules_paused = !self.st.rules_paused;
+        if self.st.rules_paused {
+            self.st.rule_pending = false;
+            self.cancel(Tick::Rules);
+            self.cancel(Tick::RulesTime);
+            self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+        } else {
+            self.request_rules();
+        }
+        self.dirty |= topic::VIEW;
+    }
+
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
@@ -2183,6 +2312,9 @@ impl App {
         let len = smooth_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
+        if t.focus {
+            self.request_rules();
+        }
     }
 
     // Settings and files.
@@ -2194,15 +2326,48 @@ impl App {
         let mut edited = was.clone();
         f(&mut edited);
         edited.repair();
-        Config::write_changes(&mut self.st.base, &was, &edited);
-        self.st.cfg = Config::resolve(&self.st.base, &self.st.overlay);
-        let now = self.st.cfg.clone();
-        if was == now && stored_before == self.st.base {
+        let mut base = self.st.base.clone();
+        let old_overlay = self.st.overlay.clone();
+        let mut overlay = old_overlay.clone();
+        Config::write_changes_with_overlay(&mut base, &mut overlay, &was, &edited);
+        let overlay_changed = overlay != old_overlay;
+        if overlay_changed {
+            let active = self.st.rule_active.clone();
+            let saved = active.as_ref().and_then(|active| {
+                let entry = crate::presets::find_reference(&self.st.presets, &active.preset)?;
+                let mut preset = entry.preset.clone();
+                preset.update_overlay_fields(&edited, &overlay);
+                crate::presets::save_rule_edit(&active.preset, &preset, active.builtin).ok().map(|()| (active.clone(), preset))
+            });
+            if let Some((active, _)) = saved {
+                self.st.presets = crate::presets::list();
+                if active.builtin {
+                    if let Some(current) = &mut self.st.rule_active {
+                        current.builtin = false;
+                    }
+                }
+            } else {
+                overlay = old_overlay.clone();
+                self.say(tr("That did not work"), tr("Save current as preset"));
+            }
+        }
+        let now = Config::resolve(&base, &overlay);
+        if was == now && stored_before == base && old_overlay == overlay {
             return;
         }
+        let base_changed = stored_before != base;
+        self.st.base = base;
+        self.st.overlay = overlay;
+        self.st.cfg = now.clone();
         self.st.preset_undo = None;
-        self.unsaved.config = true;
-        self.after(Tick::Save, 400);
+        if base_changed {
+            self.unsaved.config = true;
+            self.after(Tick::Save, 400);
+        }
+        self.config_changed(was, now);
+    }
+
+    fn config_changed(&mut self, was: Config, now: Config) {
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

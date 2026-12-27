@@ -199,6 +199,7 @@ pub enum Act {
     DeletePreset(String),
     ExportPreset(String),
     ImportPreset,
+    ToggleRules,
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
@@ -296,6 +297,13 @@ impl Timer {
     pub fn left(&self) -> Duration {
         self.paused.unwrap_or_else(|| self.ends.saturating_duration_since(Instant::now()))
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleStatus {
+    pub name: String,
+    pub preset: String,
+    pub builtin: bool,
 }
 
 /// Something the pill says for a few seconds.
@@ -403,6 +411,10 @@ pub struct State {
     pub presets: Vec<crate::presets::Entry>,
     pub preset_undo: Option<Config>,
     pub preset_rename: Option<String>,
+    pub rules: smooth_core::rules::Rules,
+    pub rule_active: Option<RuleStatus>,
+    pub rules_paused: bool,
+    pub rule_pending: bool,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
@@ -507,6 +519,10 @@ impl State {
             presets: vec![],
             preset_undo: None,
             preset_rename: None,
+            rules: smooth_core::rules::Rules::default(),
+            rule_active: None,
+            rules_paused: false,
+            rule_pending: false,
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],

@@ -16,6 +16,7 @@ pub mod preset;
 pub mod quickadd;
 pub mod release;
 pub mod removal;
+pub mod rules;
 pub mod search;
 pub mod stash;
 pub mod store;

@@ -271,6 +271,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `folders.toml` | version 1 grouping over the flat bar and Start pin lists; invalid data is preserved beside it |
 | `presets/*.toml` | version 1 sparse appearance and bar-layout snapshots saved or imported by the user |
+| `rules.toml` | version 1 ordered context rules; read as-is, malformed files are left untouched |
 | `icons` | copies of pictures selected for apps and folders |
 | `icon-packs/<name>/pack.toml` | version 1 app-id or executable-name mappings; mapped paths must stay inside the pack |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
@@ -284,6 +285,23 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 Icon pack manifests use `version = 1` and optional `[icons]`, `[icons_light]`, and `[icons_dark]` tables. Their keys are app ids or executable basenames, and their values are relative picture paths.
 
 Five built-in profiles ship in code. User preset files use `version = 1` and a `name`; optional `[general]`, `[look]`, and `[bar]` fields cover only the preset whitelist. Missing fields inherit the base settings. Pins, folders, accounts, shortcuts, and privacy settings are never stored in a preset.
+
+Context rules load from `rules.toml` at startup and refer to preset file stems, or built-in names mapped through the same stem (`preset-compact-laptop`). A `when` table can combine `power = "battery" | "ac"`, `fullscreen`, `screens`, `min_width`, `max_width`, `portrait`, `focus`, and `time = { start = "22:00", end = "06:00" }`. `screens` counts connected monitors; width and orientation use the primary monitor. Every condition must match; the first matching rule wins. Fullscreen rules only overlay theme, tint, accent, glass, alignment, balance, density, and island order. Other rule types may use the full preset whitelist. Foreground, display, power, and focus changes are event-driven; clock rules use one timer for the next boundary. Applying a rule waits 500 ms and is deferred while a panel or drag is active. Game handoff takes priority. Pausing rules is session-only.
+
+For example, this uses the built-in Compact laptop preset on battery:
+
+```toml
+version = 1
+
+[[rule]]
+name = "On battery"
+use = "preset-compact-laptop"
+
+[rule.when]
+power = "battery"
+```
+
+When a user edits a field covered by the active rule, the value is written atomically to that preset. Fields the rule does not cover are written to `config.toml`. Editing a built-in preset creates a user file with the same stem, which shadows the built-in for that rule.
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
 
