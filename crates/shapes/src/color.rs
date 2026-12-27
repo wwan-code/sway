@@ -157,7 +157,7 @@ impl Palette {
                 dark,
                 text: rgb(0xf6f6f8),
                 dim: Color::WHITE.alpha(0.66),
-                faint: Color::WHITE.alpha(0.42),
+                faint: Color::WHITE.alpha(0.47),
                 card: Color::WHITE.alpha(0.065),
                 track: Color::WHITE.alpha(0.12),
                 well: Color::WHITE.alpha(0.065),
@@ -185,7 +185,7 @@ impl Palette {
                 dark,
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.62),
-                faint: Color::BLACK.alpha(0.44),
+                faint: Color::BLACK.alpha(0.56),
                 card: Color::WHITE.alpha(0.46),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
@@ -208,6 +208,14 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn over(fg: Color, bg: Color) -> Color {
+        fg.mix(bg, 1.0 - fg.a).alpha(1.0)
+    }
+
+    fn rendered_contrast(fg: Color, bg: Color) -> f32 {
+        over(fg, bg).contrast(bg)
+    }
+
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
@@ -242,5 +250,29 @@ mod tests {
                 assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark}: {}", p.on_accent.contrast(p.accent));
             }
         }
+    }
+
+    #[test]
+    fn dim_and_faint_keep_contrast_on_solid_and_glass() {
+        let mut glass_min = f32::INFINITY;
+        for h in (0..360).step_by(15) {
+            for dark in [true, false] {
+                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.62);
+                for text in [p.dim, p.faint] {
+                    assert!(rendered_contrast(text, p.solid) >= 4.5, "solid h={h} dark={dark}: {}", rendered_contrast(text, p.solid));
+                    for wallpaper in [Color::WHITE, Color::BLACK] {
+                        for tint in [p.tint.0, p.tint.1] {
+                            let glass = over(tint, wallpaper);
+                            let contrast = rendered_contrast(text, glass);
+                            glass_min = glass_min.min(contrast);
+                        }
+                    }
+                }
+                assert!(rendered_contrast(p.faint, p.solid) < rendered_contrast(p.dim, p.solid), "faint must stay lower contrast than dim: hue {h}, dark {dark}");
+            }
+        }
+        // Độ tương phản thấp nhất của dim/faint trên kính, qua 24 sắc accent, hai theme,
+        // hình nền trắng/đen và cả hai mép tint mặc định 0.62; không áp ngưỡng WCAG cho kính.
+        println!("minimum dim/faint contrast on glass: {glass_min:.4}:1");
     }
 }
