@@ -1,5 +1,6 @@
 //! Where the islands go: side by side, the whole row in the middle of the screen.
 
+use crate::config::{BarAlign, BarBalance};
 use crate::{rect, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,6 +16,12 @@ pub struct Placed<K> {
     pub w: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arrangement<K> {
+    pub placed: Vec<Placed<K>>,
+    pub hidden: Vec<K>,
+}
+
 /// A row of islands, centred as a whole.
 pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
@@ -27,30 +34,152 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// Đặt pill và các đảo xung quanh. Ở bố cục cân đối, đảo không vừa bị bỏ từ hai đầu ngoài trước,
+/// để các đảo còn lại mỗi bên vẫn liền nhau cạnh pill.
+pub fn arrange<K: Copy + PartialEq>(items: &[Item<K>], pivot: K, width: f32, gap: f32, margin: f32, align: BarAlign, balance: BarBalance) -> Arrangement<K> {
+    let Some(pivot_at) = items.iter().position(|i| i.kind == pivot) else {
+        return arrange_row(items, pivot, width, gap, margin, align);
+    };
+    if balance == BarBalance::Row {
+        return arrange_row(items, pivot, width, gap, margin, align);
+    }
+
+    let pivot_item = items[pivot_at];
+    let pivot_x = ((width - pivot_item.w) / 2.0).max(0.0).round();
+    let left_room = pivot_x - margin - gap;
+    let right_room = width - margin - pivot_x - pivot_item.w - gap;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut hidden = Vec::new();
+    let mut left_total = 0.0;
+    for i in (0..pivot_at).rev() {
+        let next = items[i].w + if left.is_empty() { 0.0 } else { gap };
+        if left_total + next > left_room {
+            hidden.extend(items[..=i].iter().map(|item| item.kind));
+            break;
+        }
+        left_total += next;
+        left.push(items[i]);
+    }
+    left.reverse();
+    let mut right_total = 0.0;
+    for i in pivot_at + 1..items.len() {
+        let next = items[i].w + if right.is_empty() { 0.0 } else { gap };
+        if right_total + next > right_room {
+            hidden.extend(items[i..].iter().map(|item| item.kind));
+            break;
+        }
+        right_total += next;
+        right.push(items[i]);
+    }
+
+    let left_x = if balance == BarBalance::Edges { margin } else { pivot_x - gap - left_total };
+    let right_x = if balance == BarBalance::Edges { width - margin - right_total } else { pivot_x + pivot_item.w + gap };
+    let mut placed = Vec::with_capacity(left.len() + right.len() + 1);
+    let mut x = left_x;
+    for item in left {
+        placed.push(Placed { kind: item.kind, x, w: item.w });
+        x += item.w + gap;
+    }
+    placed.push(Placed { kind: pivot_item.kind, x: pivot_x, w: pivot_item.w });
+    x = right_x;
+    for item in right {
+        placed.push(Placed { kind: item.kind, x, w: item.w });
+        x += item.w + gap;
+    }
+    Arrangement { placed, hidden }
+}
+
+fn arrange_row<K: Copy + PartialEq>(items: &[Item<K>], pivot: K, width: f32, gap: f32, margin: f32, align: BarAlign) -> Arrangement<K> {
+    let mut kept = items.to_vec();
+    let mut hidden = Vec::new();
+    let mut pivot_at = kept.iter().position(|i| i.kind == pivot).unwrap_or(kept.len().saturating_sub(1));
+    while kept.len() > 1 && total(&kept, gap) > width {
+        let left = pivot_at;
+        let right = kept.len() - 1 - pivot_at;
+        if right >= left {
+            hidden.push(kept.pop().unwrap().kind);
+        } else {
+            hidden.push(kept.remove(0).kind);
+            pivot_at = pivot_at.saturating_sub(1);
+        }
+    }
+    let all = total(&kept, gap);
+    let room = (width - all).max(0.0);
+    let start = match align {
+        BarAlign::Left => margin.min(room),
+        BarAlign::Center => ((width - all) / 2.0).round().clamp(0.0, room),
+        BarAlign::Right => (width - margin - all).clamp(0.0, room),
+    };
+    let mut placed = Vec::with_capacity(kept.len());
+    let mut x = start;
+    for item in kept {
+        placed.push(Placed { kind: item.kind, x, w: item.w });
+        x += item.w + gap;
+    }
+    Arrangement { placed, hidden }
+}
+
+fn total<K>(items: &[Item<K>], gap: f32) -> f32 {
+    items.iter().map(|i| i.w).sum::<f32>() + gap * items.len().saturating_sub(1) as f32
+}
+
+/// Khoảng rộng còn lại cho một đảo, tính theo phía của pill mà đảo nằm trên đó.
+pub fn app_room<K: Copy + PartialEq>(items: &[Item<K>], item: K, pivot: K, width: f32, gap: f32, margin: f32, balance: BarBalance) -> f32 {
+    let Some(at) = items.iter().position(|i| i.kind == item) else { return 0.0 };
+    if balance == BarBalance::Row {
+        return width - margin * 2.0 - items.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, i)| i.w + gap).sum::<f32>();
+    }
+    let Some(pivot_at) = items.iter().position(|i| i.kind == pivot) else { return 0.0 };
+    if at == pivot_at {
+        return width - margin * 2.0;
+    }
+    let side_count = if at < pivot_at { pivot_at } else { items.len() - pivot_at - 1 };
+    let room = (width - items[pivot_at].w) / 2.0 - margin - gap;
+    let other_width = items.iter().enumerate().filter(|(i, _)| *i != pivot_at && *i != at && ((*i < pivot_at) == (at < pivot_at))).map(|(_, i)| i.w).sum::<f32>();
+    room - other_width - gap * side_count.saturating_sub(1) as f32
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
     let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
-    let (old, last) = (row[at], (width - margin - w).max(margin));
-    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
-    let mut out = vec![new];
-    let mut x = new.x;
+    let old = row[at];
+    let widths: Vec<_> = row.iter().map(|p| Item { kind: p.kind, w: if p.kind == who { w } else { p.w } }).collect();
+    let total = total(&widths, gap);
+    if total <= width {
+        let before = widths[..at].iter().map(|p| p.w + gap).sum::<f32>();
+        let x = old.x + (old.w - w) * hold - before;
+        let start = if total <= width - 2.0 * margin { x.clamp(margin, (width - margin - total).max(margin)) } else { x.clamp(0.0, (width - total).max(0.0)) };
+        let mut out = Vec::with_capacity(widths.len());
+        let mut x = start;
+        for item in widths {
+            out.push(Placed { kind: item.kind, x, w: item.w });
+            x += item.w + gap;
+        }
+        return out;
+    }
+    let panel_margin = if w <= width - 2.0 * margin { margin } else { 0.0 };
+    let last = (width - panel_margin - w).max(panel_margin);
+    let new_x = (old.x + (old.w - w) * hold).round().clamp(panel_margin, last);
+    let mut kept = vec![Placed { kind: who, x: new_x, w }];
+    let mut x = new_x;
     for p in row[..at].iter().rev() {
         x -= gap + p.w;
-        if x < margin {
+        if x < 0.0 {
             break;
         }
-        out.insert(0, Placed { x, ..*p });
+        kept.insert(0, Placed { x, ..*p });
     }
-    let mut x = new.x + new.w + gap;
+    let mut x = new_x + w + gap;
     for p in &row[at + 1..] {
-        if x + p.w > width - margin {
+        if x + p.w > width {
             break;
         }
-        out.push(Placed { x, ..*p });
+        kept.push(Placed { x, ..*p });
         x += p.w + gap;
     }
-    out
+    kept
 }
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
@@ -115,6 +244,7 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{BarAlign, BarBalance};
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);
@@ -139,6 +269,58 @@ mod tests {
         }
     }
     #[test]
+    fn the_default_arrangement_is_the_old_centred_row() {
+        let items = [it('s', 232.0), it('p', 230.0), it('a', 346.0), it('i', 96.0)];
+        let old = row(&items, 1920.0, 8.0);
+        let placed = arrange(&items, 'p', 1920.0, 8.0, 8.0, BarAlign::Center, BarBalance::Row).placed;
+        assert_eq!(placed, old);
+    }
+    #[test]
+    fn row_alignment_uses_the_requested_edge() {
+        let items = [it('a', 100.0), it('p', 200.0), it('b', 100.0)];
+        let left = arrange(&items, 'p', 1000.0, 8.0, 8.0, BarAlign::Left, BarBalance::Row).placed;
+        let center = arrange(&items, 'p', 1000.0, 8.0, 8.0, BarAlign::Center, BarBalance::Row).placed;
+        let right = arrange(&items, 'p', 1000.0, 8.0, 8.0, BarAlign::Right, BarBalance::Row).placed;
+        assert_eq!(left[0].x, 8.0);
+        assert_eq!(center, row(&items, 1000.0, 8.0));
+        assert_eq!(right.last().unwrap().x + right.last().unwrap().w, 992.0);
+    }
+    #[test]
+    fn the_pill_stays_centre_and_its_groups_stay_beside_it() {
+        let items = [it('a', 100.0), it('p', 200.0), it('b', 120.0)];
+        let placed = arrange(&items, 'p', 1000.0, 8.0, 8.0, BarAlign::Left, BarBalance::Pill).placed;
+        assert_eq!(placed[1].x + placed[1].w / 2.0, 500.0);
+        assert_eq!(placed[0].x + placed[0].w + 8.0, placed[1].x);
+        assert_eq!(placed[1].x + placed[1].w + 8.0, placed[2].x);
+    }
+    #[test]
+    fn edge_groups_keep_their_own_half_screen() {
+        let items = [it('a', 100.0), it('p', 200.0), it('b', 120.0)];
+        let placed = arrange(&items, 'p', 1000.0, 8.0, 8.0, BarAlign::Center, BarBalance::Edges).placed;
+        assert_eq!(placed[0].x, 8.0);
+        assert_eq!(placed[1].x + placed[1].w / 2.0, 500.0);
+        assert_eq!(placed[2].x + placed[2].w, 992.0);
+        assert!(placed[0].x + placed[0].w + 8.0 < placed[1].x);
+        assert!(placed[1].x + placed[1].w + 8.0 < placed[2].x);
+    }
+    #[test]
+    fn every_balance_keeps_the_configured_drag_order() {
+        let items = [it('a', 80.0), it('b', 90.0), it('p', 180.0), it('c', 100.0), it('d', 70.0)];
+        for balance in [BarBalance::Row, BarBalance::Pill, BarBalance::Edges] {
+            for align in [BarAlign::Left, BarAlign::Center, BarAlign::Right] {
+                let placed = arrange(&items, 'p', 1000.0, 8.0, 8.0, align, balance).placed;
+                assert!(placed.windows(2).all(|pair| pair[0].x < pair[1].x), "{balance:?}/{align:?}: {placed:?}");
+            }
+        }
+    }
+    #[test]
+    fn each_balanced_side_reports_its_own_app_room() {
+        let items = [it('a', 100.0), it('x', 0.0), it('p', 200.0), it('b', 160.0), it('y', 0.0)];
+        let left = app_room(&items, 'x', 'p', 1000.0, 8.0, 8.0, BarBalance::Pill);
+        let right = app_room(&items, 'y', 'p', 1000.0, 8.0, 8.0, BarBalance::Pill);
+        assert!(left > right, "left={left} right={right}");
+    }
+    #[test]
     fn neighbours_step_back_from_the_one_that_grows() {
         let r = row(&[it('s', 200.0), it('p', 200.0), it('a', 300.0)], 1200.0, 8.0);
         let p = grow(&r, 'p', 400.0, 0.5, 1200.0, 8.0, 8.0);
@@ -155,6 +337,15 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    }
+    #[test]
+    fn growing_a_row_shifts_it_before_dropping_neighbours() {
+        let r = row(&[it('a', 200.0), it('p', 200.0), it('b', 300.0)], 1000.0, 8.0);
+        let p = grow(&r, 'b', 500.0, 0.0, 1000.0, 8.0, 8.0);
+        assert_eq!(p.len(), 3, "the row fits after shifting");
+        assert!(even(&p));
+        assert!(p[0].x >= 0.0 && p.last().unwrap().x + p.last().unwrap().w <= 1000.0);
+        assert!(p[0].x < r[0].x, "the whole row moves left");
     }
     #[test]
     fn overflow_keeps_room_for_more() {

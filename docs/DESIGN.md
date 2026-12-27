@@ -177,8 +177,8 @@ What a screen shows of the bar is one of four things (`Side` in `shell/overlay.r
 of the screen, or nothing. A pure function decides, from whether the bar is unwanted there (a full-screen window, the setting, a window that
 reaches it), whether the pointer called it back, whether something of it is open, and whether the pill has something to say.
 
-- The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
-  if the rest of the bar follows.
+- The islands can form a row aligned left, center or right, sit beside a centered pill, or balance against the screen edges. A pill that comes out
+  alone takes the middle itself, and slides to its place if the rest of the bar follows.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.

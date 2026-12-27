@@ -65,6 +65,7 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    Overflow(Vec<Island>),
     Power,
     /// The languages to choose from.
     Language,

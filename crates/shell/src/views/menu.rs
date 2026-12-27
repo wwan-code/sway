@@ -3,6 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -100,6 +101,32 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
+            v
+        }
+        Menu::Overflow(islands) => {
+            let mut v = vec![Some(Item { glyph: QUESTION, label: tr("Hidden islands").into(), act: Act::None, bad: false }), None];
+            for island in islands {
+                let glyph = match island {
+                    Island::Memory => g::MEMORY,
+                    Island::Cpu => g::CPU,
+                    Island::Disk => g::DISK,
+                    Island::Network => g::NETWORK,
+                    Island::Ai => g::BOLT,
+                    Island::Github => g::CODE,
+                    Island::ScreenTime => g::CLOCK,
+                    Island::Wallpaper => g::PICTURE,
+                    Island::Tray | Island::Apps | Island::Status => g::APPS,
+                    Island::Pill => g::HOME,
+                    Island::ShowDesktop => g::SCREEN,
+                };
+                let act = match island {
+                    Island::Tray => Act::Toggle(What::Quick(Quick::Tray)),
+                    Island::ShowDesktop => Act::ShowDesktop,
+                    Island::Apps | Island::Status | Island::Pill => continue,
+                    _ => Act::Toggle(What::Widget(*island)),
+                };
+                v.push(i(glyph, super::settings::island_name(*island), act));
+            }
             v
         }
         Menu::Language => {

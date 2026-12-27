@@ -18,6 +18,9 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(BarAlign { Left, Center, Right });
+choice!(BarBalance { Row, Pill, Edges });
+choice!(BarDensity { Normal, Compact });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -187,6 +190,10 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    pub align: BarAlign,
+    pub balance: BarBalance,
+    pub density: BarDensity,
+    pub collapsed: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -343,6 +350,10 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            align: BarAlign::Center,
+            balance: BarBalance::Row,
+            density: BarDensity::Normal,
+            collapsed: vec![],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -497,6 +508,8 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
+        let mut collapsed = std::collections::HashSet::new();
+        self.bar.collapsed.retain(|i| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network) && collapsed.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
@@ -581,16 +594,23 @@ mod tests {
     }
 
     #[test]
-    fn saved_config_has_no_new_keys_and_round_trips() {
+    fn bar_layout_defaults_and_round_trips() {
         let mut base = Config::default();
         base.bar.magnify = false;
         let text = toml::to_string_pretty(&base).unwrap();
         let table: toml::Table = toml::from_str(&text).unwrap();
         let bar = table["bar"].as_table().unwrap();
-        for key in ["align", "balance", "density", "collapsed"] {
-            assert!(!bar.contains_key(key), "unexpected 0.6.1 key {key}");
-        }
+        assert_eq!(bar["align"].as_str(), Some("center"));
+        assert_eq!(bar["balance"].as_str(), Some("row"));
+        assert_eq!(bar["density"].as_str(), Some("normal"));
+        assert!(bar["collapsed"].as_array().unwrap().is_empty());
         assert_eq!(Config::parse(&text), base);
+    }
+
+    #[test]
+    fn collapsed_only_keeps_supported_islands_once() {
+        let c = Config::parse("[bar]\ncollapsed = [\"cpu\", \"apps\", \"cpu\", \"network\"]");
+        assert_eq!(c.bar.collapsed, [Island::Cpu, Island::Network]);
     }
 
     #[test]

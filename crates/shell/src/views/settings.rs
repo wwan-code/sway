@@ -239,6 +239,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
+            l.pick(tr("Balance"), "", picks!(cfg.bar.balance, bar.balance; tr("Row") => BarBalance::Row, tr("Pill") => BarBalance::Pill, tr("Edges") => BarBalance::Edges));
+            if cfg.bar.balance == BarBalance::Row {
+                l.pick(tr("Alignment"), "", picks!(cfg.bar.align, bar.align; tr("Left") => BarAlign::Left, tr("Center") => BarAlign::Center, tr("Right") => BarAlign::Right));
+            }
+            l.pick(tr("Density"), "", picks!(cfg.bar.density, bar.density; tr("Normal") => BarDensity::Normal, tr("Compact") => BarDensity::Compact));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
@@ -268,6 +273,22 @@ fn rows(l: &mut List, p: Page) {
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
+            l.section(tr("Collapsed islands"));
+            for i in [Island::Memory, Island::Cpu, Island::Disk, Island::Network].into_iter().filter(|i| cfg.bar.order.contains(i)) {
+                let collapsed = cfg.bar.collapsed.contains(&i);
+                l.switch(
+                    island_name(i),
+                    tr("Show as icon"),
+                    collapsed,
+                    Act::Set(Rc::new(move |c| {
+                        if collapsed {
+                            c.bar.collapsed.retain(|x| *x != i);
+                        } else {
+                            c.bar.collapsed.push(i);
+                        }
+                    })),
+                );
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
