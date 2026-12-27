@@ -3,6 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+### New
+
+- Choose a left, centered or right taskbar row, keep the pill centered with islands on either side, or balance islands against both edges. Compact density and collapsed islands make room when the screen is narrow; the overflow menu brings back islands that do not fit.
+- Group pinned apps into folders on the bar or in Start. Selected app icons are copied into Smooth's data folder, and icon packs can map apps to their own pictures, including separate light and dark icons.
+- Save and share named appearance and layout presets. Five built-in presets cover the default, focus, compact laptop, wide monitor and presentation layouts.
+- Switch presets by power source, fullscreen state, display setup, focus timer or time of day with rules in `rules.toml`. Fullscreen rules only change colour and safe layout fields.
+
+### Better
+
+- The default taskbar layout stays where it was in 0.6.0. Before the first changed configuration is saved, the original is copied once to `config.v06.toml`.
+- Context rules wait for a stable change, pause while a panel or drag is open, and stay out of the user's base settings. A manually changed field goes to the preset that controls it.
+- Smooth keeps its taskbar recovery path for crashes and forced termination. Rules react to Windows events and one timer for the next time boundary; they do not poll while idle.
+
 ## 0.6.0
 
 ### New

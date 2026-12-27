@@ -8,8 +8,7 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **Version: 0.6.1.** `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
 
@@ -22,6 +21,9 @@ screen, at the bottom or at the top. The row can align left, center or right; th
 islands beside it or at the screen edges. Compact density and collapsed islands make room when the screen is narrow.
 It can hide by itself, always or only while a window reaches it: touch the edge of the screen and it comes out from under
 the pointer, spreading to both sides.
+
+Pinned apps can be grouped into folders on the bar or in Start. You can keep selected app icons even if their original picture moves,
+choose a light and dark icon for an app, or use an icon pack that maps pictures to app ids and executable names.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
@@ -71,6 +73,10 @@ and no movement when Windows is told to show no animations.
 **Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
 简体中文, 繁體中文 and 한국어. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word
 or another language is [a small change](CONTRIBUTING.md#languages).
+
+Save the current appearance and bar layout as a named preset, apply one of the five built-ins, or import and export preset files. Context
+rules can switch presets for power, fullscreen, display setup, focus mode or a time range. Add them to `%LOCALAPPDATA%\Smooth\rules.toml`;
+the [design notes](docs/DESIGN.md#files) show the file format. A rule never replaces settings it does not control, and you can pause rules in Settings → General.
 
 | Keys | |
 |---|---|

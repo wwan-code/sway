@@ -269,6 +269,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | | |
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
+| `config.v06.toml` | the original 0.6.0 configuration, copied once before 0.6.1 first saves settings |
 | `folders.toml` | version 1 grouping over the flat bar and Start pin lists; invalid data is preserved beside it |
 | `presets/*.toml` | version 1 sparse appearance and bar-layout snapshots saved or imported by the user |
 | `rules.toml` | version 1 ordered context rules; read as-is, malformed files are left untouched |
