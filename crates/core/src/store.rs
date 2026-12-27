@@ -3,7 +3,10 @@ use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static BACKUP_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 /// The text of a file, or `None` if there is no such file. What the program cannot read it would
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
@@ -64,17 +67,52 @@ pub fn backup_once(source: &Path, backup: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(backup) {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
-        drop(file);
-        let _ = std::fs::remove_file(backup);
-        return Err(e);
+    let temp = backup_temp_path(backup);
+    let result = (|| {
+        write_atomic(&temp, &bytes)?;
+        // Liên kết cứng công bố tệp đã ghi xong và tự thất bại nếu đích đã tồn tại.
+        match std::fs::hard_link(&temp, backup) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e),
+        }
+    })();
+    let _ = std::fs::remove_file(temp);
+    result
+}
+
+fn backup_temp_path(backup: &Path) -> PathBuf {
+    let id = BACKUP_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+    let name = backup.file_name().unwrap_or_default().to_string_lossy();
+    backup.with_file_name(format!(".{name}.{}.{}.stage", std::process::id(), id))
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("smooth-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
     }
-    Ok(())
+
+    #[test]
+    fn backup_is_complete_and_leaves_no_staging_file() {
+        let dir = temp_dir("backup-atomic");
+        let source = dir.join("config.toml");
+        let backup = dir.join("config.v06.toml");
+        std::fs::write(&source, b"[look]\ntint = 0.62\n").unwrap();
+
+        backup_once(&source, &backup).unwrap();
+
+        assert_eq!(std::fs::read(&backup).unwrap(), std::fs::read(&source).unwrap());
+        let mut files = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+        files.sort();
+        assert_eq!(files, ["config.toml", "config.v06.toml"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 /// A timer that outlives a restart of the program.

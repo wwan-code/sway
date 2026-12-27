@@ -513,8 +513,10 @@ impl Config {
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
         if t.parse::<toml::Table>().is_err() {
-            // A slip made by hand would otherwise be lost for good with the next change.
-            let _ = std::fs::copy(path, path.with_extension("broken.toml"));
+            // Giữ nguyên byte của cấu hình lỗi trước lần lưu cấu hình mới.
+            if let Ok(bytes) = std::fs::read(path) {
+                let _ = crate::store::write_atomic(&path.with_extension("broken.toml"), &bytes);
+            }
         }
         Config::parse(&t)
     }
