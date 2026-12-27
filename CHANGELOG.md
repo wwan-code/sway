@@ -11,6 +11,7 @@ those who use Smooth: what they will notice, in plain words.
 - Group pinned apps into folders on the bar or in Start. Selected app icons are copied into Smooth's data folder, and icon packs can map apps to their own pictures, including separate light and dark icons.
 - Save and share named appearance and layout presets. Five built-in presets cover the default, focus, compact laptop, wide monitor and presentation layouts.
 - Switch presets by power source, fullscreen state, display setup, focus timer or time of day with rules in `rules.toml`. Fullscreen rules only change colour and safe layout fields.
+- Turn off the slight lift when pointing at taskbar islands, independently of app icon magnification.
 
 ### Better
 

@@ -63,7 +63,8 @@ Three things move on layers of their own, so that they never have to know about 
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
-  pointer is. A carrier that is called back halfway turns around where it is.
+  pointer is. The small lift on hover is optional (`bar.lift_on_hover`), independently of app icon magnification. A carrier that is called back halfway
+  turns around where it is.
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
@@ -285,7 +286,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 
 Icon pack manifests use `version = 1` and optional `[icons]`, `[icons_light]`, and `[icons_dark]` tables. Their keys are app ids or executable basenames, and their values are relative picture paths.
 
-Five built-in profiles ship in code. User preset files use `version = 1` and a `name`; optional `[general]`, `[look]`, and `[bar]` fields cover only the preset whitelist. Missing fields inherit the base settings. Pins, folders, accounts, shortcuts, and privacy settings are never stored in a preset.
+Five built-in profiles ship in code. User preset files use `version = 1` and a `name`; optional `[general]`, `[look]`, and `[bar]` fields cover only the preset whitelist, including the hover lift choice. Missing fields inherit the base settings. Pins, folders, accounts, shortcuts, and privacy settings are never stored in a preset.
 
 Context rules load from `rules.toml` at startup and refer to preset file stems, or built-in names mapped through the same stem (`preset-compact-laptop`). A `when` table can combine `power = "battery" | "ac"`, `fullscreen`, `screens`, `min_width`, `max_width`, `portrait`, `focus`, and `time = { start = "22:00", end = "06:00" }`. `screens` counts connected monitors; width and orientation use the primary monitor. Every condition must match; the first matching rule wins. Fullscreen rules only overlay theme, tint, accent, glass, alignment, balance, density, and island order. Other rule types may use the full preset whitelist. Foreground, display, power, and focus changes are event-driven; clock rules use one timer for the next boundary. Applying a rule waits 500 ms and is deferred while a panel or drag is active. Game handoff takes priority. Pausing rules is session-only.
 

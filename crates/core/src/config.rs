@@ -199,6 +199,8 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    /// Nâng đảo khi con trỏ đi qua.
+    pub lift_on_hover: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -248,6 +250,11 @@ pub fn replace_icon_if_unchanged(icons: &mut BTreeMap<String, String>, id: &str,
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+
+    /// Đảo có nên nâng khi rê chuột không, trừ khi Windows yêu cầu giảm chuyển động.
+    pub fn should_lift_on_hover(&self, pointer_over: bool, reduced_motion: bool) -> bool {
+        self.lift_on_hover && pointer_over && !reduced_motion
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -371,6 +378,7 @@ impl Default for Bar {
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
+            lift_on_hover: true,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -584,6 +592,20 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn island_hover_lift_defaults_on_and_can_be_disabled() {
+        let defaults = toml::to_string_pretty(&Config::default()).unwrap();
+        assert!(defaults.contains("lift_on_hover = true"));
+        assert!(Config::parse("[bar]\nmagnify = false").bar.lift_on_hover);
+
+        let disabled = Config::parse("[bar]\nlift_on_hover = false");
+        assert!(toml::to_string_pretty(&disabled).unwrap().contains("lift_on_hover = false"));
+        assert!(Bar::default().should_lift_on_hover(true, false));
+        assert!(!Bar::default().should_lift_on_hover(false, false));
+        assert!(!Bar::default().should_lift_on_hover(true, true));
+        assert!(!disabled.bar.should_lift_on_hover(true, false));
+    }
+
+    #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
         assert!(!c.bar.middle_click_closes);
@@ -642,18 +664,22 @@ mod tests {
     fn edits_under_a_rule_go_to_its_overlay_and_other_edits_go_to_base() {
         let mut base = Config::default();
         base.look.tint = 0.5;
-        let mut overlay: ConfigOverlay = toml::from_str("[look]\ntint = 0.9\n").unwrap();
+        let mut overlay: ConfigOverlay = toml::from_str("[look]\ntint = 0.9\n[bar]\nlift_on_hover = true\n").unwrap();
         let before = Config::resolve(&base, &overlay);
         let mut after = before.clone();
         after.look.tint = 0.7;
         after.bar.density = BarDensity::Compact;
+        after.bar.lift_on_hover = false;
         Config::write_changes_with_overlay(&mut base, &mut overlay, &before, &after);
         assert_eq!(base.look.tint, 0.5);
         assert!((overlay["look"]["tint"].as_float().unwrap() - 0.7).abs() < 0.0001);
         assert_eq!(base.bar.density, BarDensity::Compact);
+        assert!(base.bar.lift_on_hover);
+        assert_eq!(overlay["bar"]["lift_on_hover"].as_bool(), Some(false));
         let resolved = Config::resolve(&base, &overlay);
         assert_eq!(resolved.look.tint, 0.7);
         assert_eq!(resolved.bar.density, BarDensity::Compact);
+        assert!(!resolved.bar.lift_on_hover);
     }
 
     #[test]

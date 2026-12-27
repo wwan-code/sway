@@ -41,6 +41,7 @@ pub struct PresetBar {
     pub edge: Option<Edge>,
     pub icon_size: Option<f32>,
     pub magnify: Option<bool>,
+    pub lift_on_hover: Option<bool>,
     pub hide: Option<Hide>,
     pub reserve_space: Option<bool>,
 }
@@ -90,6 +91,7 @@ impl Preset {
                 edge: Some(config.bar.edge),
                 icon_size: Some(config.bar.icon_size),
                 magnify: Some(config.bar.magnify),
+                lift_on_hover: Some(config.bar.lift_on_hover),
                 hide: Some(config.bar.hide),
                 reserve_space: Some(config.bar.reserve_space),
             },
@@ -150,6 +152,9 @@ impl Preset {
         if let Some(value) = self.bar.magnify {
             config.bar.magnify = value;
         }
+        if let Some(value) = self.bar.lift_on_hover {
+            config.bar.lift_on_hover = value;
+        }
         if let Some(value) = self.bar.hide {
             config.bar.hide = value;
         }
@@ -204,6 +209,9 @@ impl Preset {
         }
         if self.bar.magnify.is_some() {
             self.bar.magnify = Some(repaired.bar.magnify);
+        }
+        if self.bar.lift_on_hover.is_some() {
+            self.bar.lift_on_hover = Some(repaired.bar.lift_on_hover);
         }
         if self.bar.hide.is_some() {
             self.bar.hide = Some(repaired.bar.hide);
@@ -374,6 +382,7 @@ mod tests {
         let mut source = Config::default();
         source.look.theme = Theme::Dark;
         source.bar.density = BarDensity::Compact;
+        source.bar.lift_on_hover = false;
         source.general.size = Size::Large;
         source.bar.pins = Some(vec!["source-pin".into()]);
         source.home.todo = false;
@@ -391,6 +400,7 @@ mod tests {
         let applied = Preset::parse(&text).unwrap().apply(&base);
         assert_eq!(applied.look.theme, Theme::Dark);
         assert_eq!(applied.bar.density, BarDensity::Compact);
+        assert!(!applied.bar.lift_on_hover);
         assert_eq!(applied.general.size, Size::Large);
         assert_eq!(applied.general.alt_tab, base.general.alt_tab);
         assert_eq!(applied.bar.pins, base.bar.pins);
@@ -403,11 +413,13 @@ mod tests {
         let mut base = Config::default();
         base.bar.icon_size = 31.0;
         base.bar.align = BarAlign::Right;
+        base.bar.lift_on_hover = false;
         base.look.theme = Theme::Light;
         let applied = preset.apply(&base);
         assert_eq!(applied.bar.density, BarDensity::Compact);
         assert_eq!(applied.bar.icon_size, 31.0);
         assert_eq!(applied.bar.align, BarAlign::Right);
+        assert!(!applied.bar.lift_on_hover);
         assert_eq!(applied.look.theme, Theme::Light);
         assert_eq!(applied.general.alt_tab, base.general.alt_tab);
         assert_eq!(applied.bar.pins, base.bar.pins);
@@ -473,7 +485,7 @@ mod tests {
         assert!(text.contains("balance"));
         assert!(text.contains("density"));
         assert!(text.contains("order"));
-        for disallowed in ["general", "icon_size", "magnify", "hide", "reserve_space", "collapsed", "edge", "style", "speed"] {
+        for disallowed in ["general", "icon_size", "magnify", "lift_on_hover", "hide", "reserve_space", "collapsed", "edge", "style", "speed"] {
             assert!(!text.contains(disallowed), "unexpected field: {disallowed}");
         }
     }

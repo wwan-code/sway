@@ -40,3 +40,5 @@ Controlled by rule: {} = Controlled by rule: {}
 No rule applies = No rule applies
 Pause rules = Pause rules
 Resume rules = Resume rules
+Lift islands on hover = Lift islands on hover
+Islands rise slightly when you point to them = Islands rise slightly when you point to them

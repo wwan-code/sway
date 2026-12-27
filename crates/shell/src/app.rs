@@ -2452,6 +2452,13 @@ impl App {
             self.st.wanted.borrow_mut().clear();
             self.after(Tick::Restyle, 0);
         }
+        if was.bar.lift_on_hover != now.bar.lift_on_hover {
+            if let Some((window, Slot::Bar(island), _)) = self.hover {
+                if let Some(screen) = self.screens.iter().position(|screen| screen.input == window) {
+                    self.screens[screen].lift(&self.st, island, now.bar.lift_on_hover, self.motion);
+                }
+            }
+        }
         self.dirty = topic::ALL;
     }
 

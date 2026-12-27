@@ -20,7 +20,8 @@ previews that can be dragged to where the window should go, a program that wants
 screen, at the bottom or at the top. The row can align left, center or right; the pill can stay in the middle with its
 islands beside it or at the screen edges. Compact density and collapsed islands make room when the screen is narrow.
 It can hide by itself, always or only while a window reaches it: touch the edge of the screen and it comes out from under
-the pointer, spreading to both sides.
+the pointer, spreading to both sides. Turn off the slight island lift on hover in *Settings → Bar → Islands*; app icon
+magnification is a separate setting.
 
 Pinned apps can be grouped into folders on the bar or in Start. You can keep selected app icons even if their original picture moves,
 choose a light and dark icon for an app, or use an icon pack that maps pictures to app ids and executable names.
