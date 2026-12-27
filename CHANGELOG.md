@@ -18,6 +18,7 @@ those who use Smooth: what they will notice, in plain words.
 - The default taskbar layout stays where it was in 0.6.0. Before the first changed configuration is saved, the original is copied once to `config.v06.toml`.
 - Context rules wait for a stable change, pause while a panel or drag is open, and stay out of the user's base settings. A manually changed field goes to the preset that controls it.
 - Smooth keeps its taskbar recovery path for crashes and forced termination. Rules react to Windows events and one timer for the next time boundary; they do not poll while idle.
+- Keep English and Vietnamese as the built-in interface languages to reduce the shipped catalogs.
 
 ## 0.6.0
 

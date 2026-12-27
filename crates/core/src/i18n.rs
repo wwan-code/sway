@@ -7,7 +7,7 @@
 //! The `@add_` lines are what somebody writes in that language when they add an appointment or a timer: words or phrases with
 //! commas between them. They are understood next to the English ones.
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 /// What the user's setting says to follow the system.
@@ -22,38 +22,19 @@ enum Rule {
     One,
     /// `1` against the rest.
     OneOther,
-    /// 0 and 1 against the rest.
-    French,
-    /// 1, 2-4, the rest.
-    Czech,
-    /// 1, 2-4, the rest, with the teens as the rest.
-    Polish,
-    /// 1 and 21, 2-4 and 22-24, the rest, with the teens as the rest.
-    EastSlavic,
 }
 impl Rule {
     fn form(self, n: u64) -> usize {
-        match (self, n % 10, n % 100) {
-            (Rule::One, ..) => 0,
-            (Rule::OneOther, ..) => (n != 1) as usize,
-            (Rule::French, ..) => (n > 1) as usize,
-            (Rule::Czech, ..) => match n {
-                1 => 0,
-                2..=4 => 1,
-                _ => 2,
-            },
-            (Rule::Polish, ..) if n == 1 => 0,
-            (Rule::EastSlavic, 1, t) if t != 11 => 0,
-            (Rule::Polish | Rule::EastSlavic, 2..=4, t) if !(12..=14).contains(&t) => 1,
-            (Rule::Polish | Rule::EastSlavic, ..) => 2,
+        match self {
+            Rule::One => 0,
+            Rule::OneOther => (n != 1) as usize,
         }
     }
     #[cfg(test)]
     fn forms(self) -> usize {
         match self {
             Rule::One => 1,
-            Rule::OneOther | Rule::French => 2,
-            Rule::Czech | Rule::Polish | Rule::EastSlavic => 3,
+            Rule::OneOther => 2,
         }
     }
 }
@@ -77,10 +58,6 @@ pub struct Words {
     pub pm: Phrases,
     /// Between the hour and the minutes, or after the hour, such as `h` in `15h30`.
     pub clock: Phrases,
-    /// Written together with a day or a time in front of them, such as the `に` of `明日に`.
-    pub particles: Phrases,
-    /// Words are not kept apart.
-    pub no_spaces: bool,
     pub hours: Phrases,
     pub minutes: Phrases,
     pub seconds: Phrases,
@@ -100,8 +77,6 @@ impl Words {
             "am" => &mut self.am,
             "pm" => &mut self.pm,
             "clock" => &mut self.clock,
-            "particles" => &mut self.particles,
-            "spaces" => return self.no_spaces = value == "no",
             "hours" => &mut self.hours,
             "minutes" => &mut self.minutes,
             "seconds" => &mut self.seconds,
@@ -115,8 +90,6 @@ impl Words {
 /// What the `@` lines at the top of a file say.
 struct Head {
     name: &'static str,
-    /// What Windows calls it, such as `pl`, or `zh-TW` and `zh-HK`. The code, when the file does not say.
-    tags: Vec<&'static str>,
     rule: Rule,
     decimal_comma: bool,
     /// `{}%`, unless the sign stands elsewhere.
@@ -152,7 +125,6 @@ impl Head {
     fn parse(source: &'static str) -> Head {
         let mut c = Head {
             name: "",
-            tags: vec![],
             rule: Rule::OneOther,
             decimal_comma: false,
             percent: "{}%",
@@ -168,14 +140,9 @@ impl Head {
         for (key, value) in lines(source, true) {
             match key {
                 "name" => c.name = value,
-                "tags" => c.tags = list(value),
                 "plural" => {
                     c.rule = match value {
                         "one" => Rule::One,
-                        "french" => Rule::French,
-                        "czech" => Rule::Czech,
-                        "polish" => Rule::Polish,
-                        "east-slavic" => Rule::EastSlavic,
                         _ => Rule::OneOther,
                     }
                 }
@@ -206,10 +173,10 @@ impl Texts {
 }
 
 pub struct Locale {
-    /// What the settings file and `--render` call it, such as `pl`.
+    /// What the settings file and `--render` call it.
     pub code: &'static str,
     source: &'static str,
-    /// Read when they are needed: of most languages that is only the head, to find the one Windows is in.
+    /// Read once when the program needs the language's date or number rules.
     head: OnceLock<Head>,
     texts: OnceLock<Texts>,
 }
@@ -238,7 +205,7 @@ macro_rules! languages {
     };
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
-languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
+languages!("en" "vi");
 
 pub fn locales() -> &'static [Locale] {
     &LOCALES
@@ -260,24 +227,22 @@ pub fn set_language(code: &str) {
 pub fn language_code() -> &'static str {
     current().code
 }
-/// The tag of the language in use, for what draws the letters: the same sign looks different in Chinese and Japanese.
+/// The tag of the language in use, for what draws the letters.
 pub fn tag() -> &'static str {
-    current().head().tags.first().copied().unwrap_or(language_code())
+    language_code()
 }
-/// Which of the languages Windows means by a name such as `pl-PL`.
+/// Which of the supported languages Windows means by a name such as `vi-VN`.
 fn place(name: &str) -> Option<usize> {
     let name = name.to_ascii_lowercase().replace('_', "-");
     let fits = |tag: &str| name.strip_prefix(tag.to_ascii_lowercase().as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')).then_some(tag.len());
-    // The most precise one: `zh-TW` rather than `zh`.
-    let best = |l: &Locale| if l.head().tags.is_empty() { fits(l.code) } else { l.head().tags.iter().filter_map(|t| fits(t)).max() };
-    LOCALES.iter().enumerate().filter_map(|(i, l)| Some((best(l)?, i))).max_by_key(|x| x.0).map(|x| x.1)
+    LOCALES.iter().enumerate().filter_map(|(i, l)| Some((fits(l.code)?, i))).max_by_key(|x| x.0).map(|x| x.1)
 }
 /// The language Windows shows itself in, by its name there. English if it is none of ours.
 pub fn detect(name: &str) -> &'static str {
     LOCALES[place(name).unwrap_or(SOURCE)].code
 }
 /// The languages somebody has a keyboard for, one bit for each.
-static TYPED: AtomicU64 = AtomicU64::new(0);
+static TYPED: AtomicU8 = AtomicU8::new(0);
 
 /// Sets the languages the user writes in, by their names in Windows. They need not be the one on the screen.
 pub fn set_typed(names: &[String]) {
@@ -336,7 +301,7 @@ pub fn month(m: u8) -> &'static str {
 pub fn month_year(d: crate::date::Date) -> String {
     current().head().month_year.replace("{month}", month(d.m)).replace("{year}", &d.y.to_string())
 }
-/// Polish names of days are written small, but not at the beginning of a line.
+/// Capitalize the first letter of a name.
 pub fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
@@ -382,96 +347,40 @@ mod tests {
         assert!(!decimal_comma());
         assert_eq!(exact(90), "1m 30s");
 
-        set_language("pl");
-        assert_eq!((0..7).map(|d| capital(weekday(d))).collect::<String>(), "PoniedziałekWtorekŚrodaCzwartekPiątekSobotaNiedziela");
-        assert_eq!([f(1), f(3), f(5), f(12), f(22)], ["1 okno", "3 okna", "5 okien", "12 okien", "22 okna"].map(String::from));
-        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "czwartek, 24 grudnia");
-        assert_eq!(tr("Settings"), "Ustawienia");
-        assert_eq!(language_code(), "pl");
+        set_language("vi");
+        assert_eq!(tr("Settings"), "Cài đặt");
+        assert_eq!(language_code(), "vi");
         assert!(decimal_comma());
-        assert_eq!(exact(90), "1m 30s");
-
-        set_language("ru");
-        assert_eq!(tr("Settings"), "Настройки");
         assert_eq!(tr("A missing translation"), "A missing translation");
-        assert_eq!(language_code(), "ru");
-        assert!(decimal_comma());
-        assert_eq!(capital(weekday(3)), "Четверг");
-        assert_eq!((weekday_short(0), weekday_short(6), weekday_short(7)), ("пн", "вс", "пн"));
-        assert_eq!((month(1), month(12)), ("Январь", "Декабрь"));
-        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "четверг, 24 декабря");
-        assert_eq!(long_date(crate::date::Date::new(2026, 1, 1)), "четверг, 1 января");
-        assert_eq!(
-            [f(0), f(1), f(2), f(5), f(11), f(12), f(14), f(21), f(22), f(101), f(111)],
-            ["0 окон", "1 окно", "2 окна", "5 окон", "11 окон", "12 окон", "14 окон", "21 окно", "22 окна", "101 окно", "111 окон"].map(String::from)
-        );
-        assert_eq!(plural(2, "agent at work", "agents at work"), "2 агента работают");
-        assert_eq!(plural(5, "account with limits", "accounts with limits"), "5 аккаунтов с лимитами");
-        assert_eq!(plural(3, "a thing", "things"), "3 things");
-        assert_eq!((span(4 * 3600 + 13 * 60), exact(90)), ("4ч 13м".into(), "1м 30с".into()));
+        assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "Thứ Năm, 24 tháng 12");
+        assert_eq!(month_year(crate::date::Date::new(2026, 12, 24)), "Tháng 12, 2026");
+        assert_eq!(plural(5, "window", "windows"), "5 cửa sổ");
 
         set_language("klingon");
         assert_eq!(language_code(), "en");
     }
     #[test]
     fn the_system_language_and_the_choice() {
-        assert_eq!(["ru-RU", "pl", "PL_pl", "en-US", "plt-MG", ""].map(detect), ["ru", "pl", "pl", "en", "en", "en"]);
-        assert_eq!([resolve("auto", "pl"), resolve("ru", "pl"), resolve("klingon", "pl"), resolve("klingon", "klingon"), resolve("en", "pl")], ["pl", "ru", "pl", "en", "en"]);
+        assert_eq!(["vi-VN", "vi", "en-US", "de-DE", "ru-RU", ""].map(detect), ["vi", "vi", "en", "en", "en", "en"]);
+        assert_eq!([resolve("auto", "vi"), resolve("en", "vi"), resolve("de", "vi"), resolve("auto", "de"), resolve("vi", "en")], ["vi", "en", "vi", "en", "vi"]);
     }
     #[test]
     fn every_name_of_a_language_in_windows() {
-        let some = [
-            ("zh-CN", "zh-cn"),
-            ("zh-Hans-SG", "zh-cn"),
-            ("zh-TW", "zh-tw"),
-            ("zh-HK", "zh-tw"),
-            ("zh-Hant-MO", "zh-tw"),
-            ("pt-BR", "pt"),
-            ("pt-PT", "pt"),
-            ("es-MX", "es"),
-            ("de-AT", "de"),
-            ("ja-JP", "ja"),
-            ("sv-SE", "en"),
-        ];
+        let some = [("vi-VN", "vi"), ("vi", "vi"), ("en-US", "en"), ("de-DE", "en")];
         for (name, code) in some {
             assert_eq!(detect(name), code, "{name}");
         }
     }
     #[test]
-    fn numbers_and_dates_of_other_languages() {
-        let _g = alone();
-        let d = crate::date::Date::new(2026, 12, 24);
-        let all = [
-            ("cs", "čtvrtek 24. prosince", "Prosinec 2026", "5 oken"),
-            ("de", "Donnerstag, 24. Dezember", "Dezember 2026", "5 Fenster"),
-            ("es", "jueves, 24 de diciembre", "Diciembre de 2026", "5 ventanas"),
-            ("hu", "december 24., csütörtök", "2026. december", "5 ablak"),
-            ("vi", "Thứ Năm, 24 tháng 12", "Tháng 12, 2026", "5 cửa sổ"),
-            ("ja", "12月24日 木曜日", "2026年12月", "5 個のウィンドウ"),
-            ("ko", "12월 24일 목요일", "2026년 12월", "창 5개"),
-            ("zh-cn", "12月24日 星期四", "2026年12月", "5 个窗口"),
-        ];
-        for (code, day, month, windows) in all {
-            set_language(code);
-            assert_eq!([long_date(d), month_year(d), plural(5, "window", "windows")], [day, month, windows].map(String::from), "{code}");
-        }
-        set_language("tr");
-        assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
-        set_language("fr");
-        assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
-        set_language("en");
-    }
-    #[test]
     fn catalogs_are_whole() {
         assert_eq!(LOCALES[SOURCE].code, "en");
         assert!(LOCALES[SOURCE].texts().one.iter().all(|(key, text)| key == text));
+        assert_eq!(LOCALES.iter().map(|l| l.code).collect::<Vec<_>>(), ["en", "vi"]);
         let codes: HashSet<_> = LOCALES.iter().map(|l| l.code).collect();
         assert_eq!(codes.len(), LOCALES.len(), "a code is used twice");
-        let mut tags = HashSet::new();
         for l in &LOCALES {
             let c = l.head();
             assert!(!c.name.is_empty(), "{}: no name", l.code);
-            assert!(c.tags.iter().all(|t| tags.insert(t)), "{}: a tag is used twice", l.code);
             for (what, n, v) in [("months", 12, &c.months), ("months_nominative", 12, &c.months_nominative), ("days", 7, &c.days), ("days_short", 7, &c.days_short), ("units", 4, &c.units)] {
                 assert_eq!(v.len(), n, "{}: {what}", l.code);
                 assert!(v.iter().all(|x| !x.is_empty()), "{}: {what} has an empty one", l.code);
@@ -483,7 +392,7 @@ mod tests {
             assert!(w.days.len() == 7 && w.days.iter().chain([&w.today, &w.tomorrow, &w.hours, &w.minutes, &w.seconds, &w.timer]).all(|p| !p.is_empty()), "{}: @add_", l.code);
             assert!(w.short.iter().all(|s| w.days.iter().any(|d| d.contains(s))) && w.at.iter().all(|a| w.joiners.contains(a)), "{}: @add_short or @add_at", l.code);
         }
-        let first = find("pl").unwrap().texts();
+        let first = find("vi").unwrap().texts();
         for l in LOCALES.iter().skip(1) {
             let c = l.texts();
             let mut lines = HashSet::new();
@@ -499,9 +408,9 @@ mod tests {
                 }
             }
             let (a, b): (HashSet<_>, HashSet<_>) = (c.one.keys().collect(), first.one.keys().collect());
-            assert_eq!(a, b, "{}: not the same texts as {}", l.code, "pl");
+            assert_eq!(a, b, "{}: not the same texts as {}", l.code, "vi");
             let (a, b): (HashSet<_>, HashSet<_>) = (c.forms.keys().collect(), first.forms.keys().collect());
-            assert_eq!(a, b, "{}: not the same forms as {}", l.code, "pl");
+            assert_eq!(a, b, "{}: not the same forms as {}", l.code, "vi");
         }
     }
 }

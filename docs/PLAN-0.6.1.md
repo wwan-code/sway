@@ -222,7 +222,7 @@ Cổng của từng giai đoạn:
 - **P2 · Thư mục và biểu tượng:** xóa ảnh gốc không mất icon.
 - **P3 · Preset:** xuất, nhập, hoàn tác đúng.
 - **P4 · Quy tắc ngữ cảnh:** CPU lúc rảnh không tăng.
-- **P5 · Phát hành 0.6.1:** CI xanh, đủ 16 ngôn ngữ.
+- **P5 · Phát hành 0.6.1:** CI xanh, đủ catalog tiếng Anh và tiếng Việt.
 - **Giao diện sáng tối:** nhánh song song, bắt đầu sau P0.
 
 P0 · Nền tảng · Cổng: lùi về 0.6.0 không mất cấu hình\
@@ -230,7 +230,7 @@ P1 · Bố cục · Cổng: mặc định trùng tọa độ 0.6.0\
 P2 · Thư mục và biểu tượng · Cổng: xóa ảnh gốc không mất icon\
 P3 · Preset · Cổng: xuất, nhập, hoàn tác đúng\
 P4 · Quy tắc ngữ cảnh · Cổng: CPU lúc rảnh không tăng\
-P5 · Phát hành 0.6.1 · Cổng: CI xanh, đủ 16 ngôn ngữ\
+P5 · Phát hành 0.6.1 · Cổng: CI xanh, đủ catalog tiếng Anh và tiếng Việt\
 Giao diện sáng tối · chạy song song
 
 | Giai đoạn | Việc chính | Tệp chạm tới | Cỡ |
@@ -247,7 +247,7 @@ Cỡ là độ lớn tương đối (M vừa, L lớn), không phải ước lư
 ### Kiểm thử
 
 - **Đơn vị (`core`, `shapes`)**: xếp đảo theo mọi chế độ; `group()`; `resolve()`; thứ tự quy tắc; tương phản; đọc tệp hỏng.
-- **Hình ảnh**: `smooth --render` cho sáng, tối, thêm `de` hoặc `ru` và `vi`.
+- **Hình ảnh**: `smooth --render` cho sáng, tối, thêm `vi`.
 - **Thủ công**: hai màn hình khác tỉ lệ, rút và cắm màn hình, game toàn màn hình, `taskkill /F` khi đang ẩn taskbar.
 - **Trước khi gửi**: `cargo fmt`, `clippy`, `test` như `CONTRIBUTING.md`.
 
