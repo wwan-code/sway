@@ -10,14 +10,14 @@ use crate::take::{self, Load};
 use crate::ui::Ui;
 use crate::views::{clips, topic};
 use crate::win;
-use smooth_compose::Bitmap;
-use smooth_core::config::Island;
-use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
-use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
+use sway_compose::Bitmap;
+use sway_core::config::Island;
+use sway_core::edit::TextBox;
+use sway_core::i18n::tr;
+use sway_core::rect;
+use sway_core::stash::{is_shot, Picture, Sort, StashKind};
+use sway_platform::image::Pixels;
+use sway_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -411,7 +411,7 @@ impl App {
                 None => {
                     let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h });
                     let c = ui.c;
-                    ui.p.fill(a, 13.0, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
+                    ui.p.fill(a, 13.0, if c.dark { sway_core::color::rgb(0x26262b) } else { sway_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);
                     clips::tile(&ui, &item, r.cut_left(30.0), 9.0);
                     r.cut_left(9.0);
@@ -442,7 +442,7 @@ impl App {
         let (at, calm) = (self.pointer(), self.motion.flight().is_zero());
         let Some(t) = self.taking.as_mut().filter(|t| t.at != at) else { return };
         let secs = t.when.elapsed().as_secs_f32().max(0.001);
-        // Smoothed over some 50 ms, because single steps of a mouse say little.
+        // Swayed over some 50 ms, because single steps of a mouse say little.
         t.speed += ((at.0 - t.at.0) as f32 / secs - t.speed) * (secs / 0.05).min(1.0);
         let lean = if calm { 0.0 } else { (t.speed * -0.006).clamp(-10.0, 10.0) };
         // Small differences are not worth a new start of the spring.

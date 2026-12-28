@@ -2,9 +2,9 @@
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
 use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
-use smooth_motion::Spring;
-use smooth_shapes::color::Color;
-use smooth_shapes::Rect;
+use sway_motion::Spring;
+use sway_shapes::color::Color;
+use sway_shapes::Rect;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -240,6 +240,10 @@ impl Touch {
         visual.SetBrush(&light(c, col)?)?;
         visual.SetOpacity(0.0)?;
         Ok(Touch { visual, size })
+    }
+    /// The accent changed.
+    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
+        self.visual.SetBrush(&light(&gfx.compositor, col)?)
     }
     /// Light up around a point and go out again.
     pub fn at(&self, x: f32, y: f32, time: Duration) -> Result<()> {

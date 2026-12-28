@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn preset_file_names_cannot_escape_and_new_names_do_not_replace_existing_files() {
-        let dir = std::env::temp_dir().join(format!("smooth-presets-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sway-presets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert!(Preset::file_path(&dir, "../outside").is_none());
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn preset_files_round_trip_and_invalid_files_stay_untouched() {
-        let dir = std::env::temp_dir().join(format!("smooth-preset-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sway-preset-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let preset = Preset::parse("version = 1\nname = 'Compact'\n[bar]\ndensity = 'compact'\n").unwrap();

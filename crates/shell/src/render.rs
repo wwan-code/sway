@@ -1,26 +1,25 @@
-//! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
+//! Draws any view into a file, without touching the screen: `sway --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
-use smooth_compose::{Bitmap, Gfx, Painter};
-use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
-use smooth_core::date::Date;
-use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
-use smooth_core::i18n::tr;
-use smooth_core::ics::Event;
-use smooth_core::release::{Note, Release, Version};
-use smooth_core::removal::{Entry, Remove};
-use smooth_core::stash::{Picture, Sort, StashKind};
-use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::tasks::Task;
-use smooth_core::usage::{Plan, Window};
-use smooth_core::{rect, Rect};
-use smooth_platform as os;
-use smooth_platform::image::Pixels;
+use sway_compose::{Bitmap, Gfx, Painter};
+use sway_core::agents::{Agent, Phase};
+use sway_core::color::{rgb, Color, Palette};
+use sway_core::config::{Agents, Config, Island};
+use sway_core::date::Date;
+use sway_core::edit::TextBox;
+use sway_core::feeds::{Sky, Town, Weather};
+use sway_core::i18n::tr;
+use sway_core::ics::Event;
+use sway_core::release::{Note, Release, Version};
+use sway_core::removal::{Entry, Remove};
+use sway_core::stash::{Picture, Sort, StashKind};
+use sway_core::store::{OwnEvent, Todo};
+use sway_core::tasks::Task;
+use sway_core::{rect, Rect};
+use sway_platform as os;
+use sway_platform::image::Pixels;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -35,15 +34,15 @@ pub fn run(args: &[String]) -> Result<()> {
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
-        smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
+        sway_core::i18n::set_language(args.iter().find(|a| sway_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
         let gfx = Gfx::new()?;
-        gfx.shared.set_locale(smooth_core::i18n::tag());
+        gfx.shared.set_locale(sway_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
-            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
+            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && sway_core::i18n::find(a).is_none() && !a.contains('=')).collect();
             // Sharp enough to be seen from up close.
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -51,9 +50,9 @@ pub fn run(args: &[String]) -> Result<()> {
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
-                st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
+                st.notes[0].face = val("face").map(|f| sway_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
-                    let tint = smooth_core::color::accent(&p.rgba());
+                    let tint = sway_core::color::accent(&p.rgba());
                     st.cover = Some((Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tint));
                 }
                 st
@@ -180,7 +179,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github));
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     st.code = None;
                     return Some(vec![]);
@@ -207,17 +206,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-folder" => {
-            st.folders.folder = vec![smooth_core::tasks::Folder {
+            st.folders.folder = vec![sway_core::tasks::Folder {
                 id: "development".into(),
                 name: "Development".into(),
                 apps: st.apps.iter().take(4).map(|app| app.id.clone()).collect(),
-                places: vec![smooth_core::tasks::FolderPlace::Bar, smooth_core::tasks::FolderPlace::Start],
+                places: vec![sway_core::tasks::FolderPlace::Bar, sway_core::tasks::FolderPlace::Start],
             }];
             What::Menu(Menu::Folder("development".into()))
         }
         "menu-presets" => What::Menu(Menu::Presets),
         "menu-preset" => {
-            let preset = smooth_core::preset::Preset::from_config("My layout", &st.cfg);
+            let preset = sway_core::preset::Preset::from_config("My layout", &st.cfg);
             st.presets.push(crate::presets::Entry { id: "example".into(), preset, builtin: false });
             What::Menu(Menu::Preset("example".into()))
         }
@@ -226,12 +225,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Settings(Page::Look)
         }
         "settings-general-rule" => {
-            st.rules = smooth_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
+            st.rules = sway_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
             st.rule_active = Some(RuleStatus { name: "On battery".into(), preset: "preset-focus".into(), builtin: true });
             What::Settings(Page::General)
         }
         "settings-general-rules-paused" => {
-            st.rules = smooth_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
+            st.rules = sway_core::rules::Rules::parse("version = 1\n[[rule]]\nname = 'On battery'\nuse = 'preset-focus'\n[rule.when]\npower = 'battery'\n").unwrap();
             st.rules_paused = true;
             What::Settings(Page::General)
         }
@@ -242,20 +241,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         "folder" => {
-            st.folders.folder = vec![smooth_core::tasks::Folder {
+            st.folders.folder = vec![sway_core::tasks::Folder {
                 id: "development".into(),
                 name: "Development".into(),
                 apps: st.apps.iter().take(6).map(|app| app.id.clone()).collect(),
-                places: vec![smooth_core::tasks::FolderPlace::Bar, smooth_core::tasks::FolderPlace::Start],
+                places: vec![sway_core::tasks::FolderPlace::Bar, sway_core::tasks::FolderPlace::Start],
             }];
             What::Folder("development".into())
         }
         "rename-folder" => {
-            st.folders.folder = vec![smooth_core::tasks::Folder {
+            st.folders.folder = vec![sway_core::tasks::Folder {
                 id: "development".into(),
                 name: "Development".into(),
                 apps: st.apps.iter().take(4).map(|app| app.id.clone()).collect(),
-                places: vec![smooth_core::tasks::FolderPlace::Bar],
+                places: vec![sway_core::tasks::FolderPlace::Bar],
             }];
             What::RenameFolder("development".into())
         }
@@ -426,7 +425,7 @@ fn new_version(newer: bool) -> Update {
     let item = |t: &str| Note::Item(t.into());
     let notes = vec![
         Note::Head("New".into()),
-        item("Smooth updates itself: the pill tells when there is a new version, one click brings it."),
+        item("Sway updates itself: the pill tells when there is a new version, one click brings it."),
         item("Windows can be moved to another screen by dragging their preview."),
         Note::Head("Better".into()),
         item("Alt+Tab lays windows out wider than tall."),
@@ -536,11 +535,11 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
-    let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
+    let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
@@ -559,7 +558,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
                 st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
             }
             None => {
-                st.accent = smooth_core::color::accent(&p.rgba()).unwrap_or(st.accent);
+                st.accent = sway_core::color::accent(&p.rgba()).unwrap_or(st.accent);
                 p.blur(9);
             }
         }
@@ -613,7 +612,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
-    let tint = smooth_core::color::accent(&cover.rgba());
+    let tint = sway_core::color::accent(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
     st.track = Some(os::media::Track {
         app: "MSEdge".into(),
@@ -706,13 +705,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
     });
-    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
-    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
-    st.accounts = vec![
-        plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
-        plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
-    ];
-    st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
@@ -722,9 +714,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
-    st.presets = smooth_core::preset::Preset::builtins()
+    st.presets = sway_core::preset::Preset::builtins()
         .into_iter()
-        .map(|preset| crate::presets::Entry { id: format!("builtin:{}", smooth_core::preset::Preset::file_stem(&preset.name)), preset, builtin: true })
+        .map(|preset| crate::presets::Entry { id: format!("builtin:{}", sway_core::preset::Preset::file_stem(&preset.name)), preset, builtin: true })
         .collect();
     st
 }

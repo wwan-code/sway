@@ -1,8 +1,8 @@
 //! Thư mục ghim và trang đổi tên nhỏ.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
+use sway_core::i18n::tr;
+use sway_core::rect;
 
 const COLS: usize = 4;
 const TILE_W: f32 = 86.0;
@@ -38,7 +38,7 @@ fn draw_folder(ui: &mut Ui, id: &str) {
 
 pub fn body(ui: &mut Ui, id: &str) {
     let Some(folder) = ui.st.folders.folder.iter().find(|f| f.id == id) else { return };
-    let app_menu = if folder.places.contains(&smooth_core::tasks::FolderPlace::Bar) { Menu::App } else { Menu::StartApp };
+    let app_menu = if folder.places.contains(&sway_core::tasks::FolderPlace::Bar) { Menu::App } else { Menu::StartApp };
     let mut area = ui.p.area();
     for row in folder.apps.chunks(COLS) {
         let cells = area.cut_top(TILE_H).columns(COLS, 0.0);

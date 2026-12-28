@@ -1,9 +1,9 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
-use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
-use smooth_core::{rect, Rect};
+use sway_compose::{Align, Bitmap, Painter, TextStyle};
+use sway_core::color::{Color, Palette};
+use sway_core::{rect, Rect};
 use std::rc::Rc;
 
 pub mod g {
@@ -77,7 +77,6 @@ pub mod g {
     pub const FOCUS: char = '\u{F272}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
-    pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
@@ -373,7 +372,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     /// Who a notification is from: their picture with the app in the corner, or just the app.
-    pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
+    pub fn sender(&self, n: &sway_platform::notify::Note, r: Rect) {
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
         match n.face.as_ref().filter(|_| self.p.sees(r)).and_then(|f| Some((self.st.icon(&format!("{}{}", crate::icons::FACE, f.path))?, f.round))) {
             Some((b, round)) => {
@@ -426,5 +425,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
+    format!("{} {}", if sway_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, sway_core::i18n::tr(u))
 }

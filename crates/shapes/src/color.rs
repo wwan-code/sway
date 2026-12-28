@@ -203,6 +203,15 @@ impl Palette {
             }
         }
     }
+
+    /// The edge of a piece of glass from top to bottom, as light falls on it: bright above, faint on the flanks.
+    /// Below, dark glass catches a little of it again, and light glass gets a fine shadow line, without which
+    /// it has no outline on a white window.
+    pub fn rim_stops(&self) -> [(f32, Color); 3] {
+        let rim = self.rim;
+        let bottom = if self.dark { rim.alpha(rim.a * 0.55) } else { Color::BLACK.alpha(0.10) };
+        [(0.0, rim), (0.5, rim.alpha(rim.a * 0.25)), (1.0, bottom)]
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +223,16 @@ mod tests {
 
     fn rendered_contrast(fg: Color, bg: Color) -> f32 {
         over(fg, bg).contrast(bg)
+    }
+
+    #[test]
+    fn the_edge_is_brightest_on_top_and_outlines_light_glass() {
+        for dark in [true, false] {
+            let [top, middle, bottom] = Palette::new(dark, rgb(0x7aa2f7), 0.62).rim_stops();
+            assert!(top.1.a > middle.1.a, "dark {dark}");
+            assert!(bottom.1.a < top.1.a, "dark {dark}");
+            assert_eq!(bottom.1.r > 0.5, dark, "the lower edge of light glass is a shadow");
+        }
     }
 
     #[test]

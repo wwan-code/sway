@@ -35,13 +35,13 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
+/// `%LOCALAPPDATA%\Sway`, or `SWAY_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
+    if let Some(p) = std::env::var_os("SWAY_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(smooth_core::APP)
+    base.join(sway_core::APP)
 }
 
 pub fn now() -> i64 {
@@ -144,7 +144,10 @@ pub fn decimal_comma() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemLook {
     pub dark: bool,
+    /// Off as well in a high contrast theme, which has no use for glass.
     pub transparency: bool,
+    /// The battery saver is on.
+    pub saver: bool,
     pub animations: bool,
     pub h24: bool,
     /// The language Windows is in, one of `i18n::locales`.
@@ -167,6 +170,16 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    let mut c = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    let asked = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, c.cbSize, Some(&mut c as *mut _ as _), Default::default()) };
+    asked.is_ok() && c.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+fn battery_saver() -> bool {
+    let mut s = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+    unsafe { windows::Win32::System::Power::GetSystemPowerStatus(&mut s) }.is_ok() && s.SystemStatusFlag == 1
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
@@ -175,10 +188,11 @@ pub fn system_look() -> SystemLook {
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
-            transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
+            transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0) && !high_contrast(),
+            saver: battery_saver(),
             animations: anim.as_bool(),
             h24,
-            language: smooth_core::i18n::detect(&ui_language()),
+            language: sway_core::i18n::detect(&ui_language()),
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }

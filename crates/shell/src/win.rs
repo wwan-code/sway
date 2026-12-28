@@ -1,6 +1,6 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
-use smooth_platform::util::{hwnd, id};
+use sway_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use windows::core::*;
@@ -124,7 +124,7 @@ pub fn text_cursor(on: bool) {
 }
 
 fn call_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
+    unsafe { RegisterWindowMessageW(w!("SwayShellCall")) }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -251,6 +251,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let s = &*(l.0 as *const POWERBROADCAST_SETTING);
                     if s.PowerSetting == windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE {
                         push(Ev::Visible(s.Data[0] != 0));
+                    } else if s.PowerSetting == windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS {
+                        push(Ev::Settings(0));
                     }
                 }
                 _ => push(Ev::Power),
@@ -264,7 +266,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Ending);
                 return LRESULT(1);
             }
-            WM_ENDSESSION if w.0 != 0 => smooth_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
+            WM_ENDSESSION if w.0 != 0 => sway_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
             WM_GETOBJECT => {
                 if let Some(r) = crate::uia::answer(h, w, l) {
                     return r;
@@ -284,8 +286,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-pub const CLASS: PCWSTR = w!("SmoothShell");
-const HOST: PCWSTR = w!("SmoothShellHost");
+pub const CLASS: PCWSTR = w!("SwayShell");
+const HOST: PCWSTR = w!("SwayShellHost");
+const PANE: PCWSTR = w!("SwayShellPane");
+
+/// Panes only show. What Windows tells every window, the others have heard already.
+unsafe extern "system" fn quiet(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(h, m, w, l) }
+}
 
 pub fn register() -> Result<()> {
     unsafe {
@@ -297,13 +305,17 @@ pub fn register() -> Result<()> {
                 return Err(Error::from_thread());
             }
         }
+        let pane = WNDCLASSW { lpfnWndProc: Some(quiet), hInstance: hi.into(), lpszClassName: PANE, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
+        if RegisterClassW(&pane) == 0 {
+            return Err(Error::from_thread());
+        }
         Ok(())
     }
 }
 
 /// Instances with different data are different programs.
 fn home() -> HSTRING {
-    smooth_platform::util::data_dir().as_os_str().into()
+    sway_platform::util::data_dir().as_os_str().into()
 }
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
@@ -312,10 +324,12 @@ pub fn host() -> Result<isize> {
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
         let _ = RegisterShellHookWindow(h);
         let _ = RegisterPowerSettingNotification(h.into(), &windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        // Glass gives way to the battery saver.
+        let _ = RegisterPowerSettingNotification(h.into(), &windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
         // Another instance may run without our rights, or with more.
         let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
-        smooth_platform::clipboard::watch(id(h));
+        sway_platform::clipboard::watch(id(h));
         Ok(id(h))
     }
 }
@@ -327,21 +341,45 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
-        let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
-        let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
-        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+        let show = glass_window(CLASS, x, y, w, h)?;
+        let input = CreateWindowExW(common, CLASS, &HSTRING::from(sway_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
-        for h in [show, input] {
-            // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
-            // turns on "do not disturb" by itself, and notifications arrive without a sound.
-            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
-            let on = BOOL(1);
-            use windows::Win32::Graphics::Dwm::*;
-            let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
-            // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
-            let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
-        }
+        dress(input);
         Ok((id(show), id(input)))
+    }
+}
+/// One more window that only shows things, over a whole screen. Each island has one, so that the live
+/// backdrop behind it is its own and nothing that opens elsewhere has a part in it. It starts out hidden.
+pub fn pane(x: i32, y: i32, w: i32, h: i32) -> Result<isize> {
+    glass_window(PANE, x, y, w, h).map(id)
+}
+fn glass_window(class: PCWSTR, x: i32, y: i32, w: i32, h: i32) -> Result<HWND> {
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let h = CreateWindowExW(style, class, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        dress(h);
+        Ok(h)
+    }
+}
+/// What every window over a whole screen needs.
+fn dress(h: HWND) {
+    unsafe {
+        // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
+        // turns on "do not disturb" by itself, and notifications arrive without a sound.
+        let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+        let on = BOOL(1);
+        use windows::Win32::Graphics::Dwm::*;
+        let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+        // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
+        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+    }
+}
+/// Put a window right below another one, among those on top.
+pub fn below(h: isize, other: isize) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(h), Some(hwnd(other)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
 /// Move and resize a window without activating or redrawing it.
@@ -417,7 +455,7 @@ pub fn release_cursor() {
 /// Take the keyboard.
 pub fn focus(h: isize) {
     unsafe {
-        smooth_platform::util::foreground(hwnd(h));
+        sway_platform::util::foreground(hwnd(h));
         let _ = SetFocus(Some(hwnd(h)));
     }
 }

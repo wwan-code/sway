@@ -8,21 +8,20 @@ use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
-use smooth_compose::{Bitmap, Gfx};
-use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
-use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
-use smooth_core::release::{Memory, News, Version};
-use smooth_core::stash::StashKind;
-use smooth_core::store::{self, KeptTimer};
-use smooth_core::tray_menu::{self, Foreground, MenuFocus};
-use smooth_core::usage::{self, Turn};
-use smooth_core::{rect, Rect};
-use smooth_motion::{Motion, Speed, Style};
-use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use sway_compose::{Bitmap, Gfx};
+use sway_core::agents::{Agent, Phase};
+use sway_core::color::{Color, Palette};
+use sway_core::config::{Agents, Config, DiskShows, Edge, Hide, Island, MotionSpeed, MotionStyle, Theme};
+use sway_core::edit::TextBox;
+use sway_core::i18n::tr;
+use sway_core::release::{Memory, News, Version};
+use sway_core::stash::StashKind;
+use sway_core::store::{self, KeptTimer};
+use sway_core::tray_menu::{self, Foreground, MenuFocus};
+use sway_core::{rect, Rect};
+use sway_motion::{Motion, Speed, Style};
+use sway_platform as os;
+use sway_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -69,7 +68,6 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
-    Limits,
     Agents,
     /// Is there a new version?
     Update,
@@ -172,8 +170,6 @@ pub struct App {
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
-    /// How full each limit was at the last look: account, limit, length.
-    used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -222,9 +218,9 @@ pub struct App {
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
-    pub shots: smooth_core::stash::ShotOffers,
+    pub shots: sway_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
-    bubble: (isize, smooth_core::bubble::Bubble),
+    bubble: (isize, sway_core::bubble::Bubble),
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -252,8 +248,9 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
+        crate::install::remove_claude_integration();
         let base = Config::load(&file("config.toml"));
-        let overlay = smooth_core::config::ConfigOverlay::new();
+        let overlay = sway_core::config::ConfigOverlay::new();
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -261,17 +258,16 @@ impl App {
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&base.look.font);
         let mut st = State::with_overlay(base, overlay, look);
-        st.folders = smooth_core::tasks::Folders::load(&file("folders.toml"));
+        st.folders = sway_core::tasks::Folders::load(&file("folders.toml"));
         st.icon_pack_names = crate::icons::pack_names();
         st.presets = crate::presets::list();
-        st.rules = smooth_core::rules::Rules::load(&file("rules.toml"));
+        st.rules = sway_core::rules::Rules::load(&file("rules.toml"));
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
-        st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -300,7 +296,6 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
-            used_up: HashMap::new(),
             agents_at: None,
             hover: None,
             pointer: None,
@@ -373,7 +368,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -696,12 +691,8 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
-            Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
-            }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
+                let now = sway_platform::agents::root().and_then(|r| sway_platform::agents::stamp(&r));
                 if now != self.agents_at {
                     self.agents_at = now;
                     jobs::agents(&self.link);
@@ -972,7 +963,7 @@ impl App {
                 match new {
                     Some(p) => {
                         if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
-                            let tint = smooth_core::color::accent(&p.rgba());
+                            let tint = sway_core::color::accent(&p.rgba());
                             st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
                         }
                     }
@@ -1160,17 +1151,6 @@ impl App {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
-            Msg::Limits(accounts, found) => {
-                if st.found.codex_since != found.codex_since {
-                    // A new account's lower usage is not a reset of the previous plan.
-                    self.used_up.retain(|(id, _, _), _| id != "codex");
-                }
-                if st.accounts != accounts || st.found != found {
-                    (st.accounts, st.found) = (accounts, found);
-                    self.dirty |= topic::LIMITS;
-                }
-                self.limits();
-            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1199,7 +1179,7 @@ impl App {
             Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
-                let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
+                let accent = accent.unwrap_or(sway_core::color::rgb(0x7aa2f7));
                 let glass = !self.walls.is_empty();
                 if accent != st.accent || glass {
                     st.accent = accent;
@@ -1234,13 +1214,13 @@ impl App {
             Msg::CopiedIcons(icons) => self.set(move |c| {
                 for (key, previous, path) in icons {
                     if let Some(id) = key.strip_prefix("folder:") {
-                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.folder_icons, id, &previous, path);
+                        sway_core::config::replace_icon_if_unchanged(&mut c.bar.folder_icons, id, &previous, path);
                     } else if let Some(id) = key.strip_prefix("theme-light:") {
-                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons_light, id, &previous, path);
+                        sway_core::config::replace_icon_if_unchanged(&mut c.bar.icons_light, id, &previous, path);
                     } else if let Some(id) = key.strip_prefix("theme-dark:") {
-                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons_dark, id, &previous, path);
+                        sway_core::config::replace_icon_if_unchanged(&mut c.bar.icons_dark, id, &previous, path);
                     } else {
-                        smooth_core::config::replace_icon_if_unchanged(&mut c.bar.icons, &key, &previous, path);
+                        sway_core::config::replace_icon_if_unchanged(&mut c.bar.icons, &key, &previous, path);
                     }
                 }
             }),
@@ -1274,16 +1254,16 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
-        smooth_core::i18n::set_typed(&util::typed_languages());
-        self.gfx.shared.set_locale(smooth_core::i18n::tag());
+        sway_core::i18n::set_language(sway_core::i18n::resolve(&cfg.general.language, sys.language));
+        sway_core::i18n::set_typed(&util::typed_languages());
+        self.gfx.shared.set_locale(sway_core::i18n::tag());
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
         let accent = match cfg.look.accent.as_str() {
-            "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+            "windows" => sys.accent.map(|c| sway_core::color::readable(sway_core::color::rgb(c))),
             c => Color::parse(c),
         };
         let accent = accent.unwrap_or(self.st.accent);
@@ -1300,10 +1280,11 @@ impl App {
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        let sys = self.st.look;
+        self.st.cfg.look.glass.solid(sys.transparency, sys.saver, util::win11())
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        self.st.cfg.look.glass.wallpaper(util::win11())
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
@@ -1481,7 +1462,7 @@ impl App {
     fn mend_pins(&mut self) {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-        let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
+        let mend = |v: &[String]| sway_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
@@ -1494,8 +1475,8 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
         for w in &list {
-            let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
-            let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
+            let own = sway_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
+            let app = || sway_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
                 // A pinned program that is not in the app list goes by its path.
                 if !w.exe.is_empty() {
@@ -1511,17 +1492,17 @@ impl App {
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &pins);
+            sway_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let tasks = sway_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
+        for t in sway_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
             // Its picture was looked for while there was no window to ask.
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
@@ -1579,7 +1560,7 @@ impl App {
                 s.vanish(game);
             }
             if game {
-                self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+                self.set_rule_overlay(sway_core::config::ConfigOverlay::new(), None);
                 self.request_rules();
                 for screen in &self.screens {
                     screen.vanish(true);
@@ -1630,11 +1611,11 @@ impl App {
         }
     }
 
-    fn rule_context(&self) -> smooth_core::rules::Context {
+    fn rule_context(&self) -> sway_core::rules::Context {
         let monitors = util::monitors();
         let primary = monitors.iter().find(|monitor| monitor.primary).or_else(|| monitors.first());
-        smooth_core::rules::Context {
-            power: power::ac().map(|ac| if ac { smooth_core::rules::Power::Ac } else { smooth_core::rules::Power::Battery }),
+        sway_core::rules::Context {
+            power: power::ac().map(|ac| if ac { sway_core::rules::Power::Ac } else { sway_core::rules::Power::Battery }),
             fullscreen: wins::fullscreen(wins::foreground()).is_some(),
             screens: monitors.len() as u32,
             width: primary.map_or(0, |monitor| monitor.w.max(0) as u32),
@@ -1648,7 +1629,7 @@ impl App {
         self.st.rule_pending = false;
         if self.st.rules_paused || self.game {
             self.cancel(Tick::RulesTime);
-            self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+            self.set_rule_overlay(sway_core::config::ConfigOverlay::new(), None);
             return;
         }
         let context = self.rule_context();
@@ -1658,7 +1639,7 @@ impl App {
             let status = RuleStatus { name: matched.name, preset: matched.preset, builtin: preset.builtin };
             Some((overlay, Some(status)))
         });
-        let (overlay, active) = selected.unwrap_or_else(|| (smooth_core::config::ConfigOverlay::new(), None));
+        let (overlay, active) = selected.unwrap_or_else(|| (sway_core::config::ConfigOverlay::new(), None));
         self.set_rule_overlay(overlay, active);
         if let Some(seconds) = self.st.rules.seconds_until_time_boundary(context.local_seconds) {
             self.later(Tick::RulesTime, seconds.saturating_mul(1000));
@@ -1667,7 +1648,7 @@ impl App {
         }
     }
 
-    fn set_rule_overlay(&mut self, overlay: smooth_core::config::ConfigOverlay, active: Option<RuleStatus>) {
+    fn set_rule_overlay(&mut self, overlay: sway_core::config::ConfigOverlay, active: Option<RuleStatus>) {
         let was = self.st.cfg.clone();
         let old_active = self.st.rule_active.clone();
         if old_active != active {
@@ -1691,7 +1672,7 @@ impl App {
             self.st.rule_pending = false;
             self.cancel(Tick::Rules);
             self.cancel(Tick::RulesTime);
-            self.set_rule_overlay(smooth_core::config::ConfigOverlay::new(), None);
+            self.set_rule_overlay(sway_core::config::ConfigOverlay::new(), None);
         } else {
             self.request_rules();
         }
@@ -1929,7 +1910,6 @@ impl App {
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
-            What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1944,7 +1924,6 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
-                self.st.claude_ready = crate::install::claude_ready();
             }
             What::RenameFolder(id) => {
                 let name = self.st.folders.folder.iter().find(|folder| folder.id == *id).map_or_else(String::new, |folder| folder.name.clone());
@@ -2067,7 +2046,7 @@ impl App {
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
         if self.st.cfg.alerts.codes {
-            if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
+            if let Some(d) = sway_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
@@ -2082,7 +2061,7 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: sway_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -2173,41 +2152,12 @@ impl App {
             }
         }
     }
-    /// Say when a limit is nearly used up, and when it is back.
-    fn limits(&mut self) {
-        let now = util::now();
-        let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
-        let mut news = vec![];
-        for (p, seat) in self.st.accounts.iter().zip(seats) {
-            for w in &p.windows {
-                let is = w.current(now);
-                let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
-                if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Seat::Hidden) {
-                    news.push((p.name.clone(), t, is));
-                }
-            }
-        }
-        if self.st.cfg.ai.warn && !self.quiet() {
-            for (name, t, w) in news {
-                let what = crate::views::widgets::window_name(&w);
-                let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
-                match t {
-                    Turn::NearlyOut if w.resets_at > now => self.say(
-                        &format!("{name}: {}", tr("limit nearly used up")),
-                        &format!("{what}: {}, {}", limit(w.used), tr("resets in {}").replace("{}", &smooth_core::i18n::span(w.resets_at - now))),
-                    ),
-                    Turn::NearlyOut => self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {}", limit(w.used))),
-                    Turn::Fresh => self.say(&format!("{name}: {}", tr("limit is back")), &what),
-                }
-            }
-        }
-    }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
         self.dirty |= topic::APPS | topic::PILL;
         let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
-        let mut news = smooth_core::agents::news(&was, now);
+        let mut news = sway_core::agents::news(&was, now);
         news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
         let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
         let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
@@ -2247,8 +2197,8 @@ impl App {
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
         match news {
-            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Updated) => self.say_update(&tr("Sway is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("Sway {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
         }
     }
@@ -2293,7 +2243,7 @@ impl App {
             if looking {
                 return;
             }
-            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            self.say_update(&tr("Sway {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
     /// A timer goes on in the next copy.
@@ -2309,7 +2259,7 @@ impl App {
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
-        let len = smooth_core::i18n::exact(t.total);
+        let len = sway_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
         if t.focus {
@@ -2413,9 +2363,6 @@ impl App {
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
-        }
-        if was.ai != now.ai {
-            self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
@@ -2525,10 +2472,10 @@ impl App {
     }
 }
 
-/// Whether Smooth should step aside for a game.
+/// Whether Sway should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
-/// instead of opening Smooth's bar and Start menu underneath it.
+/// instead of opening Sway's bar and Start menu underneath it.
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }

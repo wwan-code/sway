@@ -1,5 +1,5 @@
-//! Tệp preset do người dùng lưu trong thư mục dữ liệu Smooth.
-use smooth_core::preset::Preset;
+//! Tệp preset do người dùng lưu trong thư mục dữ liệu Sway.
+use sway_core::preset::Preset;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug)]
@@ -10,7 +10,7 @@ pub struct Entry {
 }
 
 pub fn directory() -> PathBuf {
-    smooth_platform::util::data_dir().join("presets")
+    sway_platform::util::data_dir().join("presets")
 }
 
 pub fn list() -> Vec<Entry> {
@@ -71,7 +71,7 @@ mod tests {
     fn a_user_preset_shadows_a_builtin_rule_reference() {
         let built_in = Entry { id: "builtin:preset-focus".into(), preset: Preset::builtins().into_iter().find(|preset| preset.name == "Focus").unwrap(), builtin: true };
         assert!(find_reference(std::slice::from_ref(&built_in), "preset-focus").unwrap().builtin);
-        let user = Entry { id: "preset-focus".into(), preset: Preset::from_config("Custom Focus", &smooth_core::config::Config::default()), builtin: false };
+        let user = Entry { id: "preset-focus".into(), preset: Preset::from_config("Custom Focus", &sway_core::config::Config::default()), builtin: false };
         let entries = [built_in, user];
         let selected = find_reference(&entries, "preset-focus").unwrap();
         assert!(!selected.builtin);

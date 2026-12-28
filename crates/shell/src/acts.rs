@@ -5,13 +5,13 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
-use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
-use smooth_core::removal::Remove;
-use smooth_core::stash::StashKind;
-use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use sway_core::edit::TextBox;
+use sway_core::i18n::tr;
+use sway_core::removal::Remove;
+use sway_core::stash::StashKind;
+use sway_core::store::{OwnEvent, Todo};
+use sway_core::{quickadd, Rect};
+use sway_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -26,11 +26,11 @@ pub struct At {
 }
 
 impl App {
-    fn add_to_folder(&mut self, app: String, place: smooth_core::tasks::FolderPlace, id: String) {
+    fn add_to_folder(&mut self, app: String, place: sway_core::tasks::FolderPlace, id: String) {
         if !self.st.folders.folder.iter().any(|folder| folder.id == id) {
             return;
         }
-        let removed = smooth_core::tasks::add_member(&mut self.st.folders, &id, &app, place);
+        let removed = sway_core::tasks::add_member(&mut self.st.folders, &id, &app, place);
         if !removed.is_empty() {
             self.set(move |c| {
                 for id in removed {
@@ -39,22 +39,22 @@ impl App {
             });
         }
         match place {
-            smooth_core::tasks::FolderPlace::Bar => {
+            sway_core::tasks::FolderPlace::Bar => {
                 let mut pins = self.st.pins().to_vec();
-                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                sway_core::tasks::pin_missing(&mut pins, &[app]);
                 self.set(|c| c.bar.pins = Some(pins));
             }
-            smooth_core::tasks::FolderPlace::Start => {
+            sway_core::tasks::FolderPlace::Start => {
                 let mut pins = crate::views::start::pinned(&self.st);
-                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                sway_core::tasks::pin_missing(&mut pins, &[app]);
                 self.set(|c| c.bar.start_pins = Some(pins));
             }
         }
         self.folders_changed();
     }
 
-    fn create_folder(&mut self, app: String, place: smooth_core::tasks::FolderPlace) {
-        let (_, removed) = smooth_core::tasks::create_folder(&mut self.st.folders, &app, place, tr("New folder").into());
+    fn create_folder(&mut self, app: String, place: sway_core::tasks::FolderPlace) {
+        let (_, removed) = sway_core::tasks::create_folder(&mut self.st.folders, &app, place, tr("New folder").into());
         if !removed.is_empty() {
             self.set(move |c| {
                 for id in removed {
@@ -63,14 +63,14 @@ impl App {
             });
         }
         match place {
-            smooth_core::tasks::FolderPlace::Bar => {
+            sway_core::tasks::FolderPlace::Bar => {
                 let mut pins = self.st.pins().to_vec();
-                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                sway_core::tasks::pin_missing(&mut pins, &[app]);
                 self.set(|c| c.bar.pins = Some(pins));
             }
-            smooth_core::tasks::FolderPlace::Start => {
+            sway_core::tasks::FolderPlace::Start => {
                 let mut pins = crate::views::start::pinned(&self.st);
-                smooth_core::tasks::pin_missing(&mut pins, &[app]);
+                sway_core::tasks::pin_missing(&mut pins, &[app]);
                 self.set(|c| c.bar.start_pins = Some(pins));
             }
         }
@@ -78,7 +78,7 @@ impl App {
     }
 
     fn remove_from_folder(&mut self, app: &str) {
-        let removed = smooth_core::tasks::remove_member(&mut self.st.folders, app);
+        let removed = sway_core::tasks::remove_member(&mut self.st.folders, app);
         if !removed.is_empty() {
             self.set(move |c| {
                 for id in removed {
@@ -112,7 +112,7 @@ impl App {
             preset.name = name;
             crate::presets::rename(id, &preset)
         } else {
-            crate::presets::save_new(&smooth_core::preset::Preset::from_config(name, &self.st.cfg))
+            crate::presets::save_new(&sway_core::preset::Preset::from_config(name, &self.st.cfg))
         };
         match result {
             Ok(_) => {
@@ -199,7 +199,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(sway_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -277,17 +277,17 @@ impl App {
             }
             Act::RemoveFromFolder(app) => self.remove_from_folder(&app),
             Act::SetFolderPlace(id, place, shown) => {
-                if let Some(change) = smooth_core::tasks::set_folder_place(&mut self.st.folders, &id, place, shown) {
+                if let Some(change) = sway_core::tasks::set_folder_place(&mut self.st.folders, &id, place, shown) {
                     if shown {
                         match place {
-                            smooth_core::tasks::FolderPlace::Bar => {
+                            sway_core::tasks::FolderPlace::Bar => {
                                 let mut pins = self.st.pins().to_vec();
-                                smooth_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
+                                sway_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
                                 self.set(|c| c.bar.pins = Some(pins));
                             }
-                            smooth_core::tasks::FolderPlace::Start => {
+                            sway_core::tasks::FolderPlace::Start => {
                                 let mut pins = crate::views::start::pinned(&self.st);
-                                smooth_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
+                                sway_core::tasks::pin_missing(&mut pins, &change.apps_to_pin);
                                 self.set(|c| c.bar.start_pins = Some(pins));
                             }
                         }
@@ -309,7 +309,7 @@ impl App {
             }
             Act::SaveFolderName(id) => self.save_folder_name(&id),
             Act::UngroupFolder(id) => {
-                if smooth_core::tasks::ungroup(&mut self.st.folders, &id) {
+                if sway_core::tasks::ungroup(&mut self.st.folders, &id) {
                     self.set(|c| {
                         c.bar.folder_icons.remove(&id);
                     });
@@ -443,7 +443,7 @@ impl App {
                     self.st.toast = None;
                     self.dirty |= topic::NOTES;
                 }
-                if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
+                if let Some(link) = sway_platform::agents::root().and_then(|r| sway_platform::agents::link(&r, &id)) {
                     self.act(Act::Url(link), at);
                 }
             }
@@ -620,20 +620,6 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
-            Act::Claude(to) => {
-                let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
-                match &done {
-                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
-                    Ok(()) => {}
-                    Err(e) => self.say(tr("That did not work"), e),
-                }
-                if done.is_ok() || to == Claude::Off {
-                    self.set(|c| c.ai.claude = to != Claude::Off);
-                }
-                self.after(Tick::Limits, 0);
-                self.st.claude_ready = crate::install::claude_ready();
-                self.dirty |= topic::VIEW | topic::LIMITS;
-            }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
@@ -696,7 +682,7 @@ impl App {
     fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
-        let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
+        let Some(w) = sway_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
@@ -829,23 +815,6 @@ impl App {
                     });
                 }
             }
-            Field::Limits => {
-                // Explorer copies paths in quotes.
-                let from = text.trim().trim_matches('"').to_string();
-                if from.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| {
-                        if !c.ai.sources.contains(&from) {
-                            c.ai.sources.push(from)
-                        }
-                    });
-                } else if !from.is_empty() {
-                    self.say(tr("There is no such file"), &from);
-                }
-            }
             Field::FolderName => {
                 if let Some(What::RenameFolder(id)) = self.panel().cloned() {
                     self.save_folder_name(&id);
@@ -874,7 +843,7 @@ impl App {
     }
 
     /// The colour under the pointer, and the click that takes it.
-    pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
+    pub fn picked(&mut self, p: Option<(sway_core::color::Color, i32, i32, bool)>) {
         self.shown.picker = None;
         self.dirty |= topic::VIEW;
         let Some((c, x, y, taken)) = p else { return };

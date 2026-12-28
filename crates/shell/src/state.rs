@@ -1,19 +1,18 @@
 //! Everything the interface can show, and everything it can ask for.
-use smooth_compose::Bitmap;
-use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, ConfigOverlay, Island};
-use smooth_core::date::{minutes, Date};
-use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
-use smooth_core::ics::Event;
-use smooth_core::release::{Release, Version};
-use smooth_core::stash::{Sort, Stash};
-use smooth_core::store::{OwnEvent, ScreenTime, Todo};
-use smooth_core::tasks::Task;
-use smooth_core::usage::Plan;
-use smooth_platform as os;
-use smooth_platform::image::Pixels;
+use sway_compose::Bitmap;
+use sway_core::agents::{Agent, Phase};
+use sway_core::color::{Color, Palette};
+use sway_core::config::{Agents, AppsOn, Config, ConfigOverlay, Island};
+use sway_core::date::{minutes, Date};
+use sway_core::edit::TextBox;
+use sway_core::feeds::{Town, Weather};
+use sway_core::ics::Event;
+use sway_core::release::{Release, Version};
+use sway_core::stash::{Sort, Stash};
+use sway_core::store::{OwnEvent, ScreenTime, Todo};
+use sway_core::tasks::Task;
+use sway_platform as os;
+use sway_platform::image::Pixels;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -66,7 +65,7 @@ pub enum Menu {
     App(String),
     StartApp(String),
     Folder(String),
-    AddToFolder(String, smooth_core::tasks::FolderPlace),
+    AddToFolder(String, sway_core::tasks::FolderPlace),
     FolderAdd(String),
     IconPacks,
     Presets,
@@ -93,13 +92,12 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
-    Ai,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 10] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,8 +118,6 @@ pub enum Field {
     Town,
     Github,
     Calendar,
-    /// A file or address with limits.
-    Limits,
     Name,
     FolderName,
     PresetName,
@@ -153,14 +149,6 @@ pub enum Session {
 /// A change to the settings.
 pub type Change = Rc<dyn Fn(&mut Config)>;
 
-/// Which programs of Claude tell its limits. Claude Code has to be connected; the app is read as well then.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Claude {
-    Off,
-    App,
-    Code,
-}
-
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -184,11 +172,11 @@ pub enum Act {
     ResetIconTheme(String, bool),
     ChooseFolderIcon(String),
     ResetFolderIcon(String),
-    AddToFolder(String, smooth_core::tasks::FolderPlace, Option<String>),
+    AddToFolder(String, sway_core::tasks::FolderPlace, Option<String>),
     FolderAdd(String, String),
     RemoveFromFolder(String),
-    SetFolderPlace(String, smooth_core::tasks::FolderPlace, bool),
-    CreateFolder(String, smooth_core::tasks::FolderPlace),
+    SetFolderPlace(String, sway_core::tasks::FolderPlace, bool),
+    CreateFolder(String, sway_core::tasks::FolderPlace),
     RenameFolder(String),
     SaveFolderName(String),
     UngroupFolder(String),
@@ -258,7 +246,6 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
-    Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -405,20 +392,20 @@ pub struct State {
     pub active: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
-    pub folders: smooth_core::tasks::Folders,
-    pub icon_pack: Option<smooth_core::icon_pack::Pack>,
+    pub folders: sway_core::tasks::Folders,
+    pub icon_pack: Option<sway_core::icon_pack::Pack>,
     pub icon_pack_names: Vec<String>,
     pub presets: Vec<crate::presets::Entry>,
     pub preset_undo: Option<Config>,
     pub preset_rename: Option<String>,
-    pub rules: smooth_core::rules::Rules,
+    pub rules: sway_core::rules::Rules,
     pub rule_active: Option<RuleStatus>,
     pub rules_paused: bool,
     pub rule_pending: bool,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
-    pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    pub shortcuts: Vec<sway_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
@@ -457,8 +444,6 @@ pub struct State {
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
-    pub accounts: Vec<Plan>,
-    pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -484,7 +469,6 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
-    pub claude_ready: bool,
     pub autostart: bool,
 }
 
@@ -494,7 +478,7 @@ impl State {
     }
     pub fn with_overlay(base: Config, overlay: ConfigOverlay, look: os::util::SystemLook) -> State {
         let cfg = Config::resolve(&base, &overlay);
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = sway_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
@@ -519,7 +503,7 @@ impl State {
             presets: vec![],
             preset_undo: None,
             preset_rename: None,
-            rules: smooth_core::rules::Rules::default(),
+            rules: sway_core::rules::Rules::default(),
             rule_active: None,
             rules_paused: false,
             rule_pending: false,
@@ -558,8 +542,6 @@ impl State {
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
-            accounts: vec![],
-            found: Default::default(),
             github: vec![],
             update: Update::default(),
             wallpaper: None,
@@ -580,7 +562,6 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
-            claude_ready: false,
             autostart: false,
         }
     }
@@ -588,7 +569,7 @@ impl State {
         Date::of(self.now)
     }
     pub fn h24(&self) -> bool {
-        use smooth_core::config::Clock;
+        use sway_core::config::Clock;
         match self.cfg.general.clock {
             Clock::Auto => self.look.h24,
             Clock::H24 => true,
@@ -596,7 +577,7 @@ impl State {
         }
     }
     pub fn clock(&self, minutes: i64) -> String {
-        smooth_core::date::clock(minutes, self.h24())
+        sway_core::date::clock(minutes, self.h24())
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
@@ -647,16 +628,16 @@ impl State {
         if !self.own_only(monitor) {
             return self.tasks.clone();
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        sway_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
     }
-    pub fn bar_cells(&self, monitor: isize) -> Vec<smooth_core::tasks::Cell> {
-        smooth_core::tasks::group(&self.tasks_on(monitor), &self.folders, smooth_core::tasks::FolderPlace::Bar)
+    pub fn bar_cells(&self, monitor: isize) -> Vec<sway_core::tasks::Cell> {
+        sway_core::tasks::group(&self.tasks_on(monitor), &self.folders, sway_core::tasks::FolderPlace::Bar)
     }
     pub fn dark_icons(&self) -> bool {
         match self.cfg.look.theme {
-            smooth_core::config::Theme::Dark => true,
-            smooth_core::config::Theme::Light => false,
-            smooth_core::config::Theme::Auto => self.look.dark,
+            sway_core::config::Theme::Dark => true,
+            sway_core::config::Theme::Light => false,
+            sway_core::config::Theme::Auto => self.look.dark,
         }
     }
     /// Trả về biểu tượng người dùng chọn, ánh xạ gói hoặc id app gốc theo thứ tự ưu tiên.
@@ -666,7 +647,7 @@ impl State {
             return path.clone();
         }
         let exe = self.app(id).map_or_else(|| if id.to_ascii_lowercase().ends_with(".exe") { id } else { "" }, |a| a.target.as_str());
-        self.icon_pack.as_ref().and_then(|pack| smooth_core::icon_pack::resolve(pack, id, exe, self.dark_icons())).map_or_else(|| id.to_string(), str::to_string)
+        self.icon_pack.as_ref().and_then(|pack| sway_core::icon_pack::resolve(pack, id, exe, self.dark_icons())).map_or_else(|| id.to_string(), str::to_string)
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
@@ -753,9 +734,9 @@ mod tests {
     use super::*;
     #[test]
     fn user_icons_override_the_pack_and_follow_the_active_theme() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None });
         st.apps.push(os::apps::App { id: "Browser".into(), target: r"C:\Apps\browser.exe".into(), ..Default::default() });
-        st.icon_pack = Some(smooth_core::icon_pack::Pack {
+        st.icon_pack = Some(sway_core::icon_pack::Pack {
             version: 1,
             icons: BTreeMap::from([("Browser".into(), "pack.png".into())]),
             icons_light: BTreeMap::new(),
@@ -766,14 +747,14 @@ mod tests {
         assert_eq!(st.icon_key("Browser"), "user.png");
         st.cfg.bar.icons_dark.insert("Browser".into(), "user-dark.png".into());
         assert_eq!(st.icon_key("Browser"), "user-dark.png");
-        st.cfg.look.theme = smooth_core::config::Theme::Light;
+        st.cfg.look.theme = sway_core::config::Theme::Light;
         assert_eq!(st.icon_key("Browser"), "user.png");
         st.cfg.bar.icons_light.insert("Browser".into(), "user-light.png".into());
         assert_eq!(st.icon_key("Browser"), "user-light.png");
     }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None });
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
@@ -796,7 +777,7 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
@@ -807,7 +788,7 @@ mod tests {
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
         let own = |title: &str, start| OwnEvent { title: title.into(), start };
         st.now = d.at(14 * 60 + 30);

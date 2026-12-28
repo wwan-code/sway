@@ -1,9 +1,9 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
-use smooth_core::tasks::{Cell, FolderPlace, Task};
-use smooth_core::{rect, Rect};
+use sway_core::i18n::tr;
+use sway_core::tasks::{Cell, FolderPlace, Task};
+use sway_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
@@ -35,10 +35,10 @@ pub fn cells(st: &State) -> Vec<Cell> {
             )
         })
         .collect();
-    smooth_core::tasks::group(&tasks, &st.folders, FolderPlace::Start)
+    sway_core::tasks::group(&tasks, &st.folders, FolderPlace::Start)
 }
 /// The apps listed below the pins.
-fn listed(st: &State) -> &[smooth_platform::apps::App] {
+fn listed(st: &State) -> &[sway_platform::apps::App] {
     if st.cfg.search.all_apps {
         &st.apps
     } else {

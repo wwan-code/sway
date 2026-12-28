@@ -1,7 +1,7 @@
 //! Files and text dragged onto the bar from other programs.
 use crate::win::{push, Ev};
-use smooth_platform::clipboard;
-use smooth_platform::util::hwnd;
+use sway_platform::clipboard;
+use sway_platform::util::hwnd;
 use std::cell::Cell;
 use std::sync::atomic::Ordering::Relaxed;
 use windows::core::*;

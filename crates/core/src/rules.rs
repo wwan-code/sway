@@ -230,7 +230,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rules.rules.len(), 1);
-        let dir = std::env::temp_dir().join(format!("smooth-rules-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sway-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rules.toml");

@@ -1,7 +1,7 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
-use smooth_core::icon_pack::Pack;
-use smooth_platform::image::Pixels;
-use smooth_platform::{apps, image, wins};
+use sway_core::icon_pack::Pack;
+use sway_platform::image::Pixels;
+use sway_platform::{apps, image, wins};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
@@ -44,14 +44,14 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
 
 /// Tên các gói biểu tượng đã cài trong thư mục dữ liệu.
 pub fn pack_names() -> Vec<String> {
-    let dir = smooth_platform::util::data_dir().join("icon-packs");
+    let dir = sway_platform::util::data_dir().join("icon-packs");
     let mut names: Vec<_> = std::fs::read_dir(dir)
         .ok()
         .into_iter()
         .flat_map(|entries| entries.filter_map(Result::ok))
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && entry.path().join("pack.toml").is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| smooth_core::icon_pack::relative_path(name).is_some_and(|p| p.components().count() == 1))
+        .filter(|name| sway_core::icon_pack::relative_path(name).is_some_and(|p| p.components().count() == 1))
         .collect();
     names.sort_unstable();
     names
@@ -59,14 +59,14 @@ pub fn pack_names() -> Vec<String> {
 
 /// Đọc và kiểm tra một gói. Đường dẫn được đổi sang tên tuyệt đối chuẩn một lần, ngoài lúc vẽ giao diện.
 pub fn load_pack(name: &str) -> Option<Pack> {
-    let relative = smooth_core::icon_pack::relative_path(name).filter(|p| p.components().count() == 1)?;
-    let root = smooth_platform::util::data_dir().join("icon-packs").join(relative).canonicalize().ok()?;
+    let relative = sway_core::icon_pack::relative_path(name).filter(|p| p.components().count() == 1)?;
+    let root = sway_platform::util::data_dir().join("icon-packs").join(relative).canonicalize().ok()?;
     let manifest = std::fs::read_to_string(root.join("pack.toml")).ok()?;
     let mut pack = Pack::parse(&manifest)?;
     for map in [&mut pack.icons, &mut pack.icons_light, &mut pack.icons_dark] {
         let mut safe = BTreeMap::new();
         for (key, path) in std::mem::take(map) {
-            let Some(relative) = smooth_core::icon_pack::relative_path(&path) else { continue };
+            let Some(relative) = sway_core::icon_pack::relative_path(&path) else { continue };
             let Ok(file) = root.join(relative).canonicalize() else { continue };
             if file.starts_with(&root) && file.is_file() {
                 safe.insert(key, file.to_string_lossy().into_owned());
@@ -77,9 +77,9 @@ pub fn load_pack(name: &str) -> Option<Pack> {
     Some(pack)
 }
 
-/// Sao chép ảnh đã chọn vào thư mục dữ liệu Smooth bằng thao tác ghi nguyên tử.
+/// Sao chép ảnh đã chọn vào thư mục dữ liệu Sway bằng thao tác ghi nguyên tử.
 pub fn copy_selected(key: &str, source: &str) -> Option<String> {
-    copy_selected_to(&smooth_platform::util::data_dir().join("icons"), key, source)
+    copy_selected_to(&sway_platform::util::data_dir().join("icons"), key, source)
 }
 
 fn copy_selected_to(dir: &Path, key: &str, source: &str) -> Option<String> {
@@ -95,7 +95,7 @@ fn copy_selected_to(dir: &Path, key: &str, source: &str) -> Option<String> {
     if Path::new(source) == path {
         return Some(path.to_string_lossy().into_owned());
     }
-    smooth_core::store::write_atomic(&path, &bytes).ok()?;
+    sway_core::store::write_atomic(&path, &bytes).ok()?;
     Some(path.to_string_lossy().into_owned())
 }
 
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn selected_icons_survive_removing_the_original_file() {
-        let dir = std::env::temp_dir().join(format!("smooth-icon-copy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sway-icon-copy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let original = dir.join("source.png");

@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn folders_round_trip_and_bad_versions_are_preserved() {
-        let dir = std::env::temp_dir().join(format!("smooth-folders-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sway-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("folders.toml");

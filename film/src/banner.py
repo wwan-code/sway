@@ -63,7 +63,7 @@ def draw(s, t, k):
     B_.content(s, m, t, th)
     s.shade(FLAT, 960, 425, 760, 230, 0.42)
     f = font(118, 600)
-    w_ = f.getlength('Smooth')
+    w_ = f.getlength('Sway')
     q = 132.0
     x = 960 - (q + 34 + w_) / 2
     g = 10.0
@@ -81,7 +81,7 @@ def draw(s, t, k):
             shade=0.8,
             fill=(*TILE[i], 1.0),
         )
-    s.say(FLAT, 'Smooth', x + q + 34, 430 + 41, 118, WHITE, shadow=0.3)
+    s.say(FLAT, 'Sway', x + q + 34, 430 + 41, 118, WHITE, shadow=0.3)
 
 
 def both(s, t):

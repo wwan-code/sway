@@ -2,12 +2,12 @@
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::painter::Shared;
-use smooth_core::config::Island;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
-use smooth_core::removal::{self, Remove};
-use smooth_core::stash::StashKind;
+use sway_compose::painter::Shared;
+use sway_core::config::Island;
+use sway_core::i18n::tr;
+use sway_core::rect;
+use sway_core::removal::{self, Remove};
+use sway_core::stash::StashKind;
 
 struct Item {
     glyph: char,
@@ -70,8 +70,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
-            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), smooth_core::tasks::FolderPlace::Bar)))));
-            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&smooth_core::tasks::FolderPlace::Bar)) {
+            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), sway_core::tasks::FolderPlace::Bar)))));
+            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&sway_core::tasks::FolderPlace::Bar)) {
                 v.push(i(g::UNPIN, tr("Remove from folder"), Act::RemoveFromFolder(id.clone())));
             }
             v.push(if st.cfg.bar.icons_light.contains_key(id) {
@@ -89,7 +89,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
                 // Explorer is also the desktop.
-                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+                if !id.eq_ignore_ascii_case(sway_core::tasks::EXPLORER) {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
                 }
             }
@@ -101,8 +101,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
-            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), smooth_core::tasks::FolderPlace::Start)))));
-            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&smooth_core::tasks::FolderPlace::Start)) {
+            v.push(i(g::FOLDER, tr("Add to folder"), Act::Open(What::Menu(Menu::AddToFolder(id.clone(), sway_core::tasks::FolderPlace::Start)))));
+            if st.folders.folder.iter().any(|f| f.apps.contains(id) && f.places.contains(&sway_core::tasks::FolderPlace::Start)) {
                 v.push(i(g::UNPIN, tr("Remove from folder"), Act::RemoveFromFolder(id.clone())));
             }
             if !gone.is_empty() {
@@ -123,15 +123,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 } else {
                     i(g::PICTURE, tr("Change folder icon…"), Act::ChooseFolderIcon(id.clone()))
                 },
-                if folder_place(st, id, smooth_core::tasks::FolderPlace::Bar) {
-                    i(g::HIDE, tr("Hide from the bar"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Bar, false))
+                if folder_place(st, id, sway_core::tasks::FolderPlace::Bar) {
+                    i(g::HIDE, tr("Hide from the bar"), Act::SetFolderPlace(id.clone(), sway_core::tasks::FolderPlace::Bar, false))
                 } else {
-                    i(g::PIN, tr("Show on the bar"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Bar, true))
+                    i(g::PIN, tr("Show on the bar"), Act::SetFolderPlace(id.clone(), sway_core::tasks::FolderPlace::Bar, true))
                 },
-                if folder_place(st, id, smooth_core::tasks::FolderPlace::Start) {
-                    i(g::HIDE, tr("Hide from Start"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Start, false))
+                if folder_place(st, id, sway_core::tasks::FolderPlace::Start) {
+                    i(g::HIDE, tr("Hide from Start"), Act::SetFolderPlace(id.clone(), sway_core::tasks::FolderPlace::Start, false))
                 } else {
-                    i(g::PIN, tr("Show in Start"), Act::SetFolderPlace(id.clone(), smooth_core::tasks::FolderPlace::Start, true))
+                    i(g::PIN, tr("Show in Start"), Act::SetFolderPlace(id.clone(), sway_core::tasks::FolderPlace::Start, true))
                 },
                 None,
                 i(g::UNPIN, tr("Ungroup folder"), Act::UngroupFolder(id.clone())),
@@ -186,7 +186,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+                v = vec![i(g::DOWNLOAD, tr("Update Sway"), Act::Open(What::Update)), None];
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -207,18 +207,17 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     Island::Cpu => g::CPU,
                     Island::Disk => g::DISK,
                     Island::Network => g::NETWORK,
-                    Island::Ai => g::BOLT,
                     Island::Github => g::CODE,
                     Island::ScreenTime => g::CLOCK,
                     Island::Wallpaper => g::PICTURE,
-                    Island::Tray | Island::Apps | Island::Status => g::APPS,
+                    Island::Tray | Island::Apps | Island::Status | Island::LegacyAi => g::APPS,
                     Island::Pill => g::HOME,
                     Island::ShowDesktop => g::SCREEN,
                 };
                 let act = match island {
                     Island::Tray => Act::Toggle(What::Quick(Quick::Tray)),
                     Island::ShowDesktop => Act::ShowDesktop,
-                    Island::Apps | Island::Status | Island::Pill => continue,
+                    Island::Apps | Island::Status | Island::Pill | Island::LegacyAi => continue,
                     _ => Act::Toggle(What::Widget(*island)),
                 };
                 v.push(i(glyph, super::settings::island_name(*island), act));
@@ -229,11 +228,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let now = st.cfg.general.language.as_str();
             let line = |code: &str, label: &str| {
                 let chosen = code.to_string();
-                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.general.language = chosen.clone()));
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut sway_core::config::Config| c.general.language = chosen.clone()));
                 i(if now == code { g::CHECK } else { NONE }, label, act)
             };
-            let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
-            v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            let mut v = vec![line(sway_core::i18n::AUTO, tr("Auto"))];
+            v.extend(sway_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
         Menu::Power => vec![
@@ -282,7 +281,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     }
 }
 
-fn folder_place(st: &State, id: &str, place: smooth_core::tasks::FolderPlace) -> bool {
+fn folder_place(st: &State, id: &str, place: sway_core::tasks::FolderPlace) -> bool {
     st.folders.folder.iter().find(|f| f.id == id).is_some_and(|f| f.places.contains(&place))
 }
 

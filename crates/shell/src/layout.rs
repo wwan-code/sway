@@ -2,10 +2,10 @@
 use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
-use smooth_compose::painter::Shared;
-use smooth_core::config::{BarAlign, BarBalance, Edge, Island};
-use smooth_core::layout::{app_room, arrange, fit_apps, grow, Item, Placed};
-use smooth_core::{rect, Rect};
+use sway_compose::painter::Shared;
+use sway_core::config::{BarAlign, BarBalance, Edge, Island};
+use sway_core::layout::{app_room, arrange, fit_apps, grow, Item, Placed};
+use sway_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
@@ -170,11 +170,11 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smooth_compose::Gfx;
-    use smooth_core::config::{BarAlign, BarBalance};
-    use smooth_core::layout::{row, Item};
+    use sway_compose::Gfx;
+    use sway_core::config::{BarAlign, BarBalance};
+    use sway_core::layout::{row, Item};
     fn screen(w: f32, h: f32) -> (Ctx, State) {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let look = sway_platform::util::SystemLook { dark: true, transparency: true, saver: false, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
@@ -209,7 +209,7 @@ mod tests {
         let (ctx, mut st) = screen(1920.0, 1080.0);
         let normal_apps = bar::app_slot(&st);
         let normal_memory = bar::size(&st, &sh, ctx, Island::Memory).0;
-        st.cfg.bar.density = smooth_core::config::BarDensity::Compact;
+        st.cfg.bar.density = sway_core::config::BarDensity::Compact;
         assert!(bar::app_slot(&st) < normal_apps);
         assert!(bar::size(&st, &sh, ctx, Island::Memory).0 < normal_memory);
         st.cfg.bar.collapsed.push(Island::Memory);
@@ -241,8 +241,7 @@ mod tests {
                         st.cfg.bar.edge = edge;
                         st.cfg.bar.align = align;
                         st.cfg.bar.balance = balance;
-                        st.cfg.bar.order =
-                            [Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper].into();
+                        st.cfg.bar.order = [Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Github, Island::ScreenTime, Island::Wallpaper].into();
                         for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
                             let placed = islands(&st, &sh, &mut ctx, grown);
                             let mut horizontal = placed.clone();
@@ -271,9 +270,9 @@ mod tests {
         let original = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
-        let mut icon = smooth_platform::tray::Icon::default();
+        let mut icon = sway_platform::tray::Icon::default();
         icon.pin_key = "app:chat:1".into();
-        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        icon.image = Some(sway_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
         st.tray.push(icon);
         let shown = islands(&st, &sh, &mut ctx, None);
         assert!(shown.iter().any(|(i, r)| *i == Island::Tray && r.w > 0.0));
@@ -381,10 +380,10 @@ mod tests {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.align = BarAlign::Right;
-        st.cfg.bar.order = [Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::ShowDesktop].into();
+        st.cfg.bar.order = [Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::ShowDesktop].into();
         let placed = islands(&st, &sh, &mut ctx, None);
         let desktop = placed.iter().find(|p| p.0 == Island::ShowDesktop).unwrap().1;
-        let before = placed.iter().find(|p| p.0 == Island::Ai).unwrap().1;
+        let before = placed.iter().find(|p| p.0 == Island::Apps).unwrap().1;
         assert!((desktop.right() - (ctx.w - MARGIN)).abs() <= 0.5);
         assert!((before.right() + GAP - desktop.x).abs() <= 0.5);
     }

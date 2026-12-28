@@ -31,30 +31,27 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
-    /// Which limit of an account stands for all of them.
-    Number { Fullest, Session, Week }
-);
-choice!(
-    /// What the numbers and rings of the AI limits stand for.
-    Count { Left, Used }
-);
-choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
-    Detail { Rings, Numbers, Names }
-);
-choice!(
     /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
     Agents { Off, Needed, All }
-);
-choice!(
-    /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
 );
 choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+
+impl Glass {
+    /// Whether it has to be a plain colour: asked for, because Windows is to show no transparency, or to
+    /// spare the battery. Only the live blur costs anything while the screen changes, so only that one gives way
+    /// to the battery saver; `live` says whether this Windows can do it at all.
+    pub fn solid(self, transparency: bool, saver: bool, live: bool) -> bool {
+        !transparency || self == Glass::Solid || (self == Glass::Live && live && saver)
+    }
+    /// Whether a blurred wallpaper has to be prepared: asked for, or in place of a live blur that cannot be done.
+    pub fn wallpaper(self, live: bool) -> bool {
+        self == Glass::Wallpaper || (self == Glass::Live && !live)
+    }
+}
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -104,7 +101,9 @@ pub enum Island {
     Cpu,
     Disk,
     Network,
-    Ai,
+    /// Old configurations can still contain this removed island. `repair` drops it.
+    #[serde(alias = "ai", skip_serializing)]
+    LegacyAi,
     Github,
     ScreenTime,
     Wallpaper,
@@ -121,7 +120,6 @@ impl Island {
         Island::Cpu,
         Island::Disk,
         Island::Network,
-        Island::Ai,
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
@@ -146,7 +144,6 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
-    pub ai: Ai,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -314,24 +311,6 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Ai {
-    /// Read what T3 Code knows.
-    pub t3: bool,
-    /// Read what the Claude app and Claude Code tell.
-    pub claude: bool,
-    pub codex: bool,
-    /// Files and https addresses with numbers of one's own.
-    pub sources: Vec<String>,
-    pub number: Number,
-    pub count: Count,
-    pub detail: Detail,
-    pub warn: bool,
-    /// By account. For the others see `usage::seats`.
-    pub accounts: BTreeMap<String, Seat>,
-}
-
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -370,7 +349,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps],
             align: BarAlign::Center,
             balance: BarBalance::Row,
             density: BarDensity::Normal,
@@ -429,20 +408,6 @@ impl Default for Feeds {
     }
 }
 
-impl Default for Ai {
-    fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
-    }
-}
-impl Ai {
-    /// What to show for a limit of which this share, 0–1, is used.
-    pub fn shown(&self, used: f32) -> f32 {
-        match self.count {
-            Count::Left => 1.0 - used,
-            Count::Used => used,
-        }
-    }
-}
 impl Config {
     /// Tạo cấu hình hiệu lực bằng cách ghi đè các khóa TOML theo từng section.
     pub fn resolve(base: &Config, overlay: &toml::Table) -> Config {
@@ -457,7 +422,10 @@ impl Config {
                 }
             }
         }
-        value.try_into().unwrap_or_default()
+        let mut resolved: Config = value.try_into().unwrap_or_default();
+        resolved.bar.order.retain(|island| *island != Island::LegacyAi);
+        resolved.bar.collapsed.retain(|island| *island != Island::LegacyAi);
+        resolved
     }
 
     /// Chép vào base đúng các khóa người dùng vừa đổi trên cấu hình hiệu lực.
@@ -541,7 +509,6 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
-            ai: section(&t, "ai"),
         };
         c.repair();
         c
@@ -556,7 +523,7 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.order.retain(|i| *i != Island::LegacyAi && seen.insert(*i));
         let mut collapsed = std::collections::HashSet::new();
         self.bar.collapsed.retain(|i| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network) && collapsed.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -591,6 +558,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_battery_saver_only_takes_the_live_blur() {
+        assert!(Glass::Live.solid(true, true, true));
+        assert!(!Glass::Live.solid(true, false, true));
+        assert!(!Glass::Wallpaper.solid(true, true, true));
+        assert!(!Glass::Live.solid(true, true, false), "there it is the wallpaper already");
+        assert!([Glass::Live, Glass::Wallpaper, Glass::Solid].iter().all(|g| g.solid(false, false, true)));
+        assert!(Glass::Live.wallpaper(false) && !Glass::Live.wallpaper(true));
+    }
     #[test]
     fn island_hover_lift_defaults_on_and_can_be_disabled() {
         let defaults = toml::to_string_pretty(&Config::default()).unwrap();
@@ -750,13 +727,8 @@ mod tests {
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]
-    fn limits_count_down_unless_told_otherwise() {
-        let ai = |s: &str| Config::parse(s).ai;
-        assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
-    }
-    #[test]
     fn a_broken_file_is_kept() {
-        let p = std::env::temp_dir().join(format!("smooth-{}.toml", std::process::id()));
+        let p = std::env::temp_dir().join(format!("sway-{}.toml", std::process::id()));
         std::fs::write(&p, "[look\ntint = 0.5").unwrap();
         assert_eq!(Config::load(&p), Config::default());
         let copy = p.with_extension("broken.toml");
